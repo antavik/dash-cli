@@ -507,10 +507,10 @@ For a failure in steps 2 or 3, `out` is the zero value of `O` with `WithError` a
 - **`Markdown(out any, err error) string`** dispatches on the type. The error block uses `Msg` and `Hint`.
 - **Lists:** compact list items, not tables. Null and empty fields are omitted. The header reads `N results`, plus `(truncated)` when truncated.
 - **`load_url`:** inline code on its own line, verbatim. The backtick fence is one longer than the longest backtick run, with space padding when needed (CommonMark). Byte equality with the JSON value is tested.
-- **Single-line fields:** newlines are collapsed to one space and backticks escaped. Dash text has already been through `Printable`.
+- **Single-line fields:** newlines are collapsed to one space, and `\`, backticks, `*`, `_`, `[`, `]`, `<` and `>` are backslash-escaped (CommonMark allows a backslash before any ASCII punctuation). Names, descriptions, notices and tags come from docset indexes, including third-party ones, and MCP clients may render Markdown as HTML, so a value can open neither a code span, emphasis, a link nor an HTML tag; `__init__` stays `__init__`. Dash text has already been through `Printable`.
 - **Pages:** `content` as is. When truncated, the footer is `_Truncated. next_offset: N._`
 - **Warnings:** an italic first line.
-- **Error block:**
+- **Error block:** `Msg` and `Hint` keep their backticks (inline code), but each run of line breaks collapses to one space: a page-request `Msg` carries a body excerpt from whatever process holds the port (§10.2), and it must not add a fake `Hint` line or a Markdown block.
   ```markdown
   **Error:** docset `rubyy` not found.
   **Hint:** List installed docsets (`list_installed_docsets` / `dash-cli docsets`) and use the exact identifier.

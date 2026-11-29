@@ -586,7 +586,7 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 - [ ] One accept or reject row per bullet of design §10.2: scheme, userinfo, opaque, host literals (`127.0.0.1`, `::1`, `localhost` accepted; `127.1`, `0x7f.1`, `2130706433`, trailing dot, `[::ffff:127.0.0.1]`, zone IDs rejected), a missing, non-numeric, zero, above-65535 or leading-zero (`080`) port, `localhost` → target host `127.0.0.1`, invalid UTF-8, `\`, `//`, `.` and `..` segments, leftover `%2e` / `%2f` / `%5c` in any case, outside the allowlist, API endpoints.
 - [ ] A trailing `/` is accepted.
 - [ ] Every URL in `load_urls.txt` is accepted.
-- [ ] A rejection is a `*dashapi.Error` with `InvalidInput` and `HintUseSearchURL`.
+- [ ] A rejection is a `*dashapi.Error` with `InvalidInput` and `HintUseSearchURL`. Its `Msg` is Printable-clean (design §10.2): nothing from the input reaches it unsanitized.
 - [ ] The returned target has scheme `http`, host `127.0.0.1:<port>` or `[::1]:<port>` (never `u.Host` copied), the decoded path, the input's raw query, and no fragment.
 - [ ] `FuzzCheck` with the §10.2 seeds: for every accepted input, the target's path after decoding and dot-segment removal equals the checked path and keeps the allowlist prefix; and `target.String()` parses back to the input's loopback host and port.
 
