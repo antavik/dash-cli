@@ -126,6 +126,8 @@ func TestHintTexts(t *testing.T) {
 			"Ask the user to install docsets in Dash → Settings → Downloads."},
 		{"HintStaleURL", HintStaleURL,
 			"The load_url is stale; search again."},
+		{"HintFTSUnsupported", HintFTSUnsupported,
+			"This docset does not support full-text search; its `full_text_search` is \"not supported\"."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

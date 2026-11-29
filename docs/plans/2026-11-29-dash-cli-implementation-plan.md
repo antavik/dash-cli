@@ -128,7 +128,8 @@ Field order follows the Python models; T0.2c checks it against `server.py`.
 **C3 — `dashapi` client** (`client.go` and endpoint files)
 ```go
 type Client struct{ /* base url.URL; hc *http.Client */ }
-func New(base url.URL, rt http.RoundTripper) *Client // rt nil → default transport; always wrapped in the policy client
+func New(base url.URL, rt http.RoundTripper) *Client // rt nil → NewTransport(); always wrapped in the policy client
+func NewTransport() *http.Transport                  // clone of http.DefaultTransport, Proxy = nil (added in T1.1)
 func Printable(s string) string
 func (c *Client) Health(ctx context.Context) error
 func (c *Client) ListDocsets(ctx context.Context) ([]Docset, error)
@@ -486,7 +487,7 @@ Worktree: `feat-m1-client`. Main agent first, before any task starts: `go get go
 - [ ] A context deadline becomes `Timeout` with `HintRetry`; `context.Canceled` is returned as is.
 - [ ] `classify` maps every HTTP row of design §7.2 to the listed kind and hint, using the T0.3 fixture bodies.
 - [ ] A `Failed` message for an unexpected status holds the status code and at most 512 bytes of the body, passed through `Printable`.
-- [ ] `Printable`: C0 and C1 controls (except `\n`, `\t`) and bidi controls (U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C) become `?`; CJK text, emoji and U+3000 are unchanged.
+- [ ] `Printable`: C0, DEL and C1 controls (`unicode.IsControl`, except `\n`, `\t`) and bidi controls (U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C) become `?`; CJK text, emoji and U+3000 are unchanged.
 
 **Code context**
 ```go
@@ -518,7 +519,7 @@ func classify(op string, status int, body []byte, err error) *Error
 | `docsets_list.go` | - [ ] 200 → parsed docsets; text fields passed through `Printable`; `notice` is null or a string. - [ ] 404 → `Failed` + `HintInstallDocsets`. - [ ] Malformed JSON → `Failed` |
 | `docsets_enable_fts.go` | - [ ] 200 (`enable_fts_200`) → nil. - [ ] 404 (`enable_fts_404`), and a 400 without "not supported" → `Failed` + `HintListDocsets`. - [ ] `enable_fts_unsupported` (400 "Full-text search is not supported for this docset") → `Failed` + `HintFTSUnsupported` (added in T1.1). - [ ] The identifier is URL-encoded in the query |
 | `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] More than `MaxResults` entries from Dash (it sends `max_results + 1`) → `{}` entries dropped first, then the first `MaxResults` kept. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
-| `page.go` | - [ ] The request goes to `target`'s host and port, not the client's base, with the path re-escaped by Go and the raw query unchanged: same order, same escaping. - [ ] A target whose host is not `127.0.0.1`, `::1` or `localhost` → `InvalidInput` + `HintUseSearchURL`, no request. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A dial error on the target's port → `Failed` + `HintStaleURL` (not `Unavailable`). - [ ] A body over 16 MiB → `Failed` |
+| `page.go` | - [ ] The request goes to `target`'s host and port, not the client's base, with the path re-escaped by Go and the raw query unchanged: same order, same escaping. - [ ] A target whose host is not the IP literal `127.0.0.1` or `[::1]` (`localhost` included; `dash.Check` has already normalized it) → `InvalidInput` + `HintUseSearchURL`, no request. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A dial error on the target's port → `Failed` + `HintStaleURL` (not `Unavailable`). - [ ] A body over 16 MiB → `Failed` |
 
 **Code context.** The Python request code (`list_installed_docsets`, `search_documentation`, `enable_docset_fts`, `load_documentation_page` in `server.py`), pasted by the main agent from the copy kept in T0.3 step 13. Endpoints build their query with `url.Values` and pass `q.Encode()` to `get`; `page.go` calls `do(ctx, "page", target, 16<<20)` after the loopback check, so the raw query goes out as it is.
 
@@ -678,7 +679,7 @@ func writeStatus(t testing.TB, dir string, port int) string // writes status.jso
 - [ ] The port in `status.json` changes between two calls → the second call uses the new port, with zero Runner calls.
 - [ ] With `AutoLaunch` and `AutoSetup` both false: a missing or corrupt status file, or a failing health check → `Unavailable` with `HintEnableDash`. (This stays true after T2.1b.)
 - [ ] `OpTimeout` covers the whole operation: a blocked request → `Timeout` with `HintRetry`.
-- [ ] `New` builds the HTTP transport once; all operations share it.
+- [ ] `New` builds the HTTP transport once (`dashapi.NewTransport()` when `Options.Transport` is nil) and passes it to every `dashapi.New`; all operations share it.
 - [ ] Each operation emits one Debug log record with attrs `op`, `duration` and `status`.
 - [ ] The caller's cancellation is returned as `context.Canceled`, not as a `*dashapi.Error`.
 - [ ] A non-`dashapi` error from `fn` is wrapped as `Failed` "internal error".

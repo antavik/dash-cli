@@ -45,6 +45,7 @@ const (
 	HintSelectDocsets  = "Pass valid docset identifiers, or enable snippet search (`search_snippets=true` / omit `-no-snippets`)."
 	HintInstallDocsets = "Ask the user to install docsets in Dash → Settings → Downloads."
 	HintStaleURL       = "The load_url is stale; search again."
+	HintFTSUnsupported = "This docset does not support full-text search; its `full_text_search` is \"not supported\"."
 )
 
 // Error is the only error type the client returns, apart from the caller's

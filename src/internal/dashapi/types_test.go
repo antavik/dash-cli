@@ -11,8 +11,6 @@ var (
 	_ = SearchResponse{Results: []SearchResult{}, Message: nil}
 )
 
-func strPtr(s string) *string { return &s }
-
 // Expected JSON keys and their order follow the pydantic models in the
 // Python server.py: DocsetResult(name, identifier, platform,
 // full_text_search, notice) and SearchResult(name, type, platform, load_url,
