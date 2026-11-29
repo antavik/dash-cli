@@ -6,6 +6,14 @@
 exec dash-cli help
 stdout '^Usage: dash-cli \[flags\] <command>$'
 stdout '^Commands:$'
+# Each command's line, as in design §9.
+stdout '^  docsets +list installed docsets$'
+stdout '^  fts enable <identifier> +enable full-text search for a docset$'
+stdout '^  mcp +run the MCP server on stdio$'
+stdout '^  page <load_url> \[-offset n\] +load a documentation page as Markdown content$'
+stdout '^  search <query> -d id\[,id\] \[-d id\] \[-no-snippets\] \[-limit n\]$'
+stdout '^ +search docsets and snippets$'
+stdout '^  skill +print the agent skill \(SKILL\.md\)$'
 stdout '^Environment:$'
 stdout '^  DASH_API_URL   Dash API base URL; skips discovery \(loopback only\)$'
 stdout '^  -version                    print version and exit$'
@@ -51,3 +59,21 @@ stderr '\Adash-cli: unknown command "bogus"\nUsage: dash-cli \[flags\] <command>
 exits 2 dash-cli -bogus
 ! stdout .
 stderr '\Adash-cli: flag provided but not defined: -bogus\nUsage: dash-cli \[flags\] <command>\n'
+
+# A command's help: its forms and its own flags, on stdout, exit 0. All
+# three spellings print the same text.
+exec dash-cli help search
+stdout '^Usage:$'
+stdout '^  dash-cli search <query> -d id\[,id\] \[-d id\] \[-no-snippets\] \[-limit n\] +search docsets and snippets$'
+stdout '^Flags:$'
+stdout '^  -d id$'
+stdout '^  -limit n$'
+stdout '^  -no-snippets$'
+! stdout '-api-url|-timeout|Environment:|-offset'
+! stderr .
+cp stdout search_help.txt
+exec dash-cli search -h
+cmp stdout search_help.txt
+! stderr .
+exec dash-cli search q -d x --help
+cmp stdout search_help.txt
