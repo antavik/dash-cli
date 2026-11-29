@@ -746,7 +746,7 @@ Flow: design §6.1 diagram, without the semaphore and latch nodes.
 **Acceptance criteria**
 
 *Latch*
-- [ ] A poll that runs out after 15 s trips the latch. A fail-fast failure trips it too.
+- [ ] A poll that runs out after 15 s trips the latch. A fail-fast failure trips it too, except a `*dashapi.Error` from the Runner, which ends the cycle unchanged without tripping it. Latched calls return the tripping cycle's error.
 - [ ] Within 30 s of a trip: no Runner calls, and the error is `Unavailable`; a Dash that appears (status file + health) is still found by the probe.
 - [ ] After 30 s the full cycle runs again.
 

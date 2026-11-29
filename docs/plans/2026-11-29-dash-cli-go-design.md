@@ -320,8 +320,8 @@ flowchart TD
 - **`open` exit codes:** 0 when it starts Dash and also when Dash is already running; 1 for a bundle ID that is not installed. Dash answered `/health` about 1 s after `open`.
 - The write uses exactly Python's argv: the string `YES`, with no type flag.
 - **Health identity:** status 200 and a JSON object whose `status` is `"ok"`. Dash 8.2 sends `{"status":"ok","timestamp":…}`. Extra keys are allowed, so a Dash update that adds a field doesn't break discovery. This is a robustness check against a stale port, not a security boundary.
-- **Latch:** every failed cycle trips it. For the next 30 s, calls still probe (so a Dash the user starts by hand works at once) but never run `open` or `defaults`.
-- **Runner errors:** a `*dashapi.Error` from the Runner (the `UnsupportedRunner` off darwin) ends the cycle with that error.
+- **Latch:** every failed cycle trips it, except one a Runner error ends (next bullet). For the next 30 s, calls still probe (so a Dash the user starts by hand works at once) but never run `open` or `defaults`; they return the error of the cycle that tripped it.
+- **Runner errors:** a `*dashapi.Error` from the Runner (the `UnsupportedRunner` off darwin) ends the cycle with that error and does not trip the latch (a latched call would replace its `HintSetAPIURL` with `HintEnableDash`).
 - **Platform:** `dash` has no GOOS checks. `cmd.WithService` injects `UnsupportedRunner` off darwin.
 
 ### 6.2 Concurrency and deadlines
