@@ -26,6 +26,9 @@ const (
 	// latchFor is how long a failed discovery cycle keeps the next ones
 	// from running open or defaults.
 	latchFor = 30 * time.Second
+	// healthFor is how long a passed health check lets the probe skip the
+	// next one on the same port.
+	healthFor = 60 * time.Second
 )
 
 // bundleIDs are Dash's two bundle IDs, the direct download first, then
@@ -37,57 +40,57 @@ const prefKey = "DHAPIServerEnabled"
 
 // resolve returns the client for this operation: the override's in override
 // mode (no status file, no health check, no Runner call), else the client a
-// probe found, else the one the discovery cycle found. When ctx has ended,
-// the error is ctx's.
+// probe found, else the one the discovery cycle found. skipped reports that
+// the probe that found the client trusted the health cache. When ctx has
+// ended, the error is ctx's.
 //
 // The cycle runs under the semaphore, one at a time: a caller that waited
 // for it probes again first, since the cycle before may have found Dash.
 // Within latchFor of a failed cycle, a caller that still finds no Dash fails
 // at once, with no Runner call, and gets the error of that cycle.
-func (s *Service) resolve(ctx context.Context) (*dashapi.Client, error) {
+func (s *Service) resolve(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	if s.override != nil {
-		return s.override, nil
+		return s.override, false, nil
 	}
-	if c, _, ok := s.probe(ctx); ok {
-		return c, nil
+	if c, skipped, ok := s.probe(ctx); ok {
+		return c, skipped, nil
 	}
 	select {
 	case s.sem <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	}
 	defer func() { <-s.sem }()
 
-	if c, _, ok := s.probe(ctx); ok {
-		return c, nil
+	if c, skipped, ok := s.probe(ctx); ok {
+		return c, skipped, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if time.Now().Before(s.latchedUntil) {
 		s.step(ctx, "latched", nil)
-		e := *s.latchErr
-		return nil, &e
+		return nil, false, s.latchErr
 	}
 	return s.discover(ctx)
 }
 
 // discover enables, launches and waits. It returns a client once Dash
-// answers. A *dashapi.Error from the Runner ends the cycle unchanged; once
+// answers, and whether the probe that found it skipped the health check.
+// A *dashapi.Error from the Runner ends the cycle unchanged; once
 // ctx has ended, the error is ctx's, whatever the Runner returned (a killed
 // process reports only its exit status). Every other failure trips the latch
 // (see fail). The caller holds the semaphore.
-func (s *Service) discover(ctx context.Context) (*dashapi.Client, error) {
+func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	var wrote, launched bool
-	var err error
 	if s.opts.AutoSetup {
 		if wrote, err = s.setup(ctx); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if s.opts.AutoLaunch {
 		if launched, err = s.launch(ctx); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if launched {
@@ -109,9 +112,9 @@ func (s *Service) discover(ctx context.Context) (*dashapi.Client, error) {
 	}
 	// A Runner call that succeeded as ctx ended still ends in ctx's error.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return nil, s.fail(msg)
+	return nil, false, s.fail(msg)
 }
 
 // enabledMsg is the message of a cycle that wrote the prefs but has no
@@ -155,7 +158,7 @@ func (s *Service) setup(ctx context.Context) (wrote bool, err error) {
 		wrote = wrote || err == nil
 	}
 	if wrote {
-		s.log.LogAttrs(ctx, slog.LevelWarn, "enabled the Dash API in Dash's preferences",
+		s.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "enabled the Dash API in Dash's preferences",
 			slog.String("key", prefKey))
 	}
 	return wrote, nil
@@ -207,47 +210,78 @@ func runErr(ctx context.Context, err error) error {
 }
 
 // poll probes every pollEvery until Dash answers, for up to pollFor or
-// until ctx ends.
-func (s *Service) poll(ctx context.Context) (*dashapi.Client, error) {
+// until ctx ends. skipped is the answering probe's: a caller outside the
+// semaphore may have filled the health cache meanwhile.
+func (s *Service) poll(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	deadline := time.Now().Add(pollFor)
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		case <-t.C:
 		}
-		if c, _, ok := s.probe(ctx); ok {
+		if c, skipped, ok := s.probe(ctx); ok {
 			s.step(ctx, "poll", nil)
-			return c, nil
+			return c, skipped, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if !time.Now().Before(deadline) {
 			e := s.fail(fmt.Sprintf("Dash API not found: Dash was launched but did not answer within %v.", pollFor))
 			s.step(ctx, "poll", e)
-			return nil, e
+			return nil, false, e
 		}
 	}
 }
 
 // probe reads the status file and checks health. ok=false means "start the
-// discovery cycle". skipped reports that the health check was skipped; it
-// is always false until the health cache exists.
+// discovery cycle". skipped reports that the health check was skipped
+// because the same port passed it less than healthFor ago. A passed check
+// refreshes the health cache entry and a failed one clears it.
 func (s *Service) probe(ctx context.Context) (c *dashapi.Client, skipped, ok bool) {
 	port, err := readPort(s.opts.StatusFile)
 	if err != nil {
 		s.step(ctx, "read_status", err)
 		return nil, false, false
 	}
-	c = dashapi.New(url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}, s.tr)
+	c = dashapi.New(url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}, s.opts.Transport)
+	if s.healthCached(port) {
+		s.step(ctx, "health_cached", nil, slog.Int("port", port))
+		return c, true, true
+	}
 	if err := c.Health(ctx); err != nil {
+		s.forgetHealth()
 		s.step(ctx, "health", err)
 		return nil, false, false
 	}
+	s.rememberHealth(port)
 	return c, false, true
+}
+
+// healthCached reports whether port passed GET /health less than healthFor
+// ago.
+func (s *Service) healthCached(port int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return port == s.healthyPort && time.Since(s.healthyAt) < healthFor
+}
+
+// rememberHealth records that port passed GET /health now.
+func (s *Service) rememberHealth(port int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.healthyPort, s.healthyAt = port, time.Now()
+}
+
+// forgetHealth clears the health cache entry, so the next probe checks
+// health.
+func (s *Service) forgetHealth() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.healthyPort, s.healthyAt = 0, time.Time{}
 }
 
 // readPort returns the API port in Dash's status.json, which Dash 8.2
@@ -289,5 +323,5 @@ func (s *Service) step(ctx context.Context, name string, err error, attrs ...slo
 	if err != nil {
 		attrs = append(attrs, slog.String("error", dashapi.Printable(err.Error())))
 	}
-	s.log.LogAttrs(ctx, slog.LevelDebug, "discovery step", attrs...)
+	s.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "discovery step", attrs...)
 }

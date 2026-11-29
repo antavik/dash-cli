@@ -731,6 +731,7 @@ func (s *Service) probe(ctx context.Context) (c *dashapi.Client, skipped, ok boo
 **Code context**
 ```go
 // discover enables, launches and waits. It returns a client once Dash answers.
+// (T2.1d adds a skipped result, so the poll's cache use reaches the §6.2 re-run.)
 func (s *Service) discover(ctx context.Context) (*dashapi.Client, error)
 ```
 Flow: design §6.1 diagram, without the semaphore and latch nodes.

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/antavik/dash-cli/src/internal/dashapi"
@@ -45,20 +46,27 @@ type Options struct {
 // Service runs the operations both front ends call. It is safe to call from
 // several goroutines at once.
 type Service struct {
+	// opts has its defaults filled in by New: Runner, Transport and Logger
+	// are never nil.
 	opts   Options
 	budget int // tokens per copy of a result; tests may lower it
-	tr     http.RoundTripper
-	log    *slog.Logger
 	// override is the client for Options.BaseURL; nil in discovery mode.
 	override *dashapi.Client
 	// sem (capacity 1) runs one discovery cycle at a time. A caller takes
 	// it with a select on sem and on its own ctx.Done().
 	sem chan struct{}
 	// latchedUntil ends the latch a failed cycle trips, and latchErr is that
-	// cycle's error, which latched calls return. Both are read and written
-	// only while holding sem.
+	// cycle's error, which latched calls return as is (a *dashapi.Error is
+	// never changed once made). Both are read and written only while
+	// holding sem.
 	latchedUntil time.Time
 	latchErr     *dashapi.Error
+	// mu guards the health cache: healthyPort is the last port that passed
+	// GET /health, at healthyAt (zero when there is no entry). mu is never
+	// held across I/O. Override mode never touches the cache.
+	mu          sync.Mutex
+	healthyPort int
+	healthyAt   time.Time
 }
 
 // New returns a Service for opts with the defaults filled in. Its only error
@@ -67,28 +75,26 @@ func New(opts Options) (*Service, error) {
 	if opts.OpTimeout == 0 {
 		opts.OpTimeout = defaultOpTimeout
 	}
+	if opts.Runner == nil {
+		opts.Runner = UnsupportedRunner{}
+	}
+	if opts.Transport == nil {
+		opts.Transport = dashapi.NewTransport()
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
 	s := &Service{
 		opts:   opts,
 		budget: perCopyBudget,
-		tr:     opts.Transport,
-		log:    opts.Logger,
 		sem:    make(chan struct{}, 1),
-	}
-	if s.log == nil {
-		s.log = slog.New(slog.DiscardHandler)
-	}
-	if s.opts.Runner == nil {
-		s.opts.Runner = UnsupportedRunner{}
-	}
-	if s.tr == nil {
-		s.tr = dashapi.NewTransport()
 	}
 	if opts.BaseURL != "" {
 		base, err := parseBaseURL(opts.BaseURL)
 		if err != nil {
 			return nil, err
 		}
-		s.override = dashapi.New(base, s.tr)
+		s.override = dashapi.New(base, opts.Transport)
 	}
 	return s, nil
 }
@@ -137,7 +143,7 @@ func (s *Service) withDash(ctx context.Context, op string, fn func(context.Conte
 	defer cancel()
 
 	err := s.contract(opCtx, s.run(opCtx, fn))
-	s.log.LogAttrs(ctx, slog.LevelDebug, "operation",
+	s.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "operation",
 		slog.String("op", op),
 		slog.Duration("duration", time.Since(start)),
 		slog.String("status", status(err)),
@@ -145,13 +151,32 @@ func (s *Service) withDash(ctx context.Context, op string, fn func(context.Conte
 	return err
 }
 
-// run resolves Dash and calls fn.
+// run resolves Dash and calls fn. When the probe skipped the health check
+// and fn's error is Unavailable (Dash quit since the cached check), run
+// resolves and calls fn once more, starting with a real health check
+// (design §6.2). There is no other retry.
 func (s *Service) run(ctx context.Context, fn func(context.Context, *dashapi.Client) error) error {
-	c, err := s.resolve(ctx)
-	if err != nil {
-		return err
+	skipped, err := s.attempt(ctx, fn)
+	var de *dashapi.Error
+	if skipped && errors.As(err, &de) && de.Kind == dashapi.Unavailable {
+		s.step(ctx, "rerun", err)
+		_, err = s.attempt(ctx, fn)
 	}
-	return fn(ctx, c)
+	return err
+}
+
+// attempt resolves Dash and calls fn once. skipped is resolve's: the probe
+// trusted the health cache. A failed fn clears the health cache entry,
+// except in override mode, which never touches the cache.
+func (s *Service) attempt(ctx context.Context, fn func(context.Context, *dashapi.Client) error) (skipped bool, err error) {
+	c, skipped, err := s.resolve(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err = fn(ctx, c); err != nil && s.override == nil {
+		s.forgetHealth()
+	}
+	return skipped, err
 }
 
 // contract maps err to the error contract. opCtx tells a deadline or a

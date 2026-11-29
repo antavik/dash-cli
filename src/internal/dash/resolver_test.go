@@ -96,14 +96,9 @@ func requireRequestRan(t *testing.T, f *fakeDash) {
 	}
 }
 
+// countRequests counts all the requests the fake received for path.
 func countRequests(f *fakeDash, path string) int {
-	n := 0
-	for _, r := range f.tr.Requests() {
-		if r.Path == path {
-			n++
-		}
-	}
-	return n
+	return countSince(f, 0, path)
 }
 
 func TestDiscoveryCycleStarts(t *testing.T) {

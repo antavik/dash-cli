@@ -7,9 +7,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/antavik/dash-cli/src/internal/dashapi"
+	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
 
 // Helpers shared by the Service tests. Every Service test runs under
@@ -176,3 +181,99 @@ func (h *captureHandler) Handle(_ context.Context, r slog.Record) error {
 func (h *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 
 func (h *captureHandler) WithGroup(string) slog.Handler { return h }
+
+// Helpers shared by the operation tests (list_docsets, search, load_page,
+// enable_fts).
+
+// validatingService returns a Service in discovery mode with status.json on
+// statusPort, every port of the fake answering (so any request, a page
+// included, is recorded), and both AutoLaunch and AutoSetup on, with open
+// scripted to succeed. Any probe would send GET /health and any discovery
+// cycle would call the Runner, so a validation failure that reached
+// withDash shows in Requests() or Calls().
+func validatingService(t *testing.T, f *fakeDash) *Service {
+	t.Helper()
+	opts := f.discoveryOptions(writeStatus(t, f.dir, statusPort))
+	opts.AutoLaunch, opts.AutoSetup = true, true
+	f.runner.Script(openDashdoc, "", nil)
+	return newService(t, opts)
+}
+
+// discoveredService returns a Service in discovery mode that finds Dash on
+// statusPort, the only port the fake answers on, with launch and setup off.
+func discoveredService(t *testing.T, f *fakeDash) *Service {
+	t.Helper()
+	return newService(t, f.discoveryOptions(statusFileOnPort(t, f)))
+}
+
+// requireDiscoveredCall fails unless the fake received exactly GET /health
+// and then GET path, both on statusPort, and the Runner ran nothing: the op
+// went through discovery (withDash) and sent its request to the port found.
+func requireDiscoveredCall(t *testing.T, f *fakeDash, path string) {
+	t.Helper()
+	got := f.tr.Requests()
+	for i := range got {
+		got[i].RawQuery = "" // the op's query is checked elsewhere
+	}
+	want := []dashapitest.Request{req("/health", statusPort), req(path, statusPort)}
+	if !slices.Equal(got, want) {
+		t.Errorf("Requests() = %+v, want %+v", got, want)
+	}
+	requireNoRunnerCalls(t, f.runner)
+}
+
+// requireNothingSent fails if the fake received any request or the Runner
+// ran any command.
+func requireNothingSent(t *testing.T, f *fakeDash) {
+	t.Helper()
+	if got := f.tr.Requests(); len(got) != 0 {
+		t.Errorf("Requests() = %+v, want none", got)
+	}
+	requireNoRunnerCalls(t, f.runner)
+}
+
+// requireErrorField fails unless field is set to the Text() of err, which
+// must be a *dashapi.Error.
+func requireErrorField(t *testing.T, field *string, err error) {
+	t.Helper()
+	var de *dashapi.Error
+	if !errors.As(err, &de) {
+		t.Fatalf("error = %v (%T), want a *dashapi.Error", err, err)
+	}
+	if field == nil {
+		t.Fatalf("Out.Error = nil, want %q", de.Text())
+	}
+	if *field != de.Text() {
+		t.Errorf("Out.Error = %q, want the error's Text() %q", *field, de.Text())
+	}
+}
+
+// requireCanceled fails unless err is context.Canceled as is, not a
+// *dashapi.Error.
+func requireCanceled(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v (%T), want context.Canceled", err, err)
+	}
+	var de *dashapi.Error
+	if errors.As(err, &de) {
+		t.Errorf("error is a *dashapi.Error {Kind: %d, Msg: %q}, want context.Canceled as is", de.Kind, de.Msg)
+	}
+}
+
+// cancelAfter returns a context that is cancelled d after the call.
+func cancelAfter(t *testing.T, d time.Duration) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	time.AfterFunc(d, cancel)
+	return ctx
+}
+
+// deref shows a *string in a failure message.
+func deref(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
+}
