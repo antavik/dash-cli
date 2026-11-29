@@ -1,0 +1,324 @@
+{
+  "tools": [
+    {
+      "name": "list_installed_docsets",
+      "description": "List all installed documentation sets in Dash. An empty list is returned if the user has no docsets installed.\n    Results are automatically truncated if they would exceed 25,000 tokens.",
+      "inputSchema": {
+        "properties": {},
+        "title": "list_installed_docsetsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "DocsetResult": {
+            "description": "Information about a docset.",
+            "properties": {
+              "name": {
+                "description": "Display name of the docset",
+                "title": "Name",
+                "type": "string"
+              },
+              "identifier": {
+                "description": "Unique identifier",
+                "title": "Identifier",
+                "type": "string"
+              },
+              "platform": {
+                "description": "Platform/type of the docset",
+                "title": "Platform",
+                "type": "string"
+              },
+              "full_text_search": {
+                "description": "Full-text search status: 'not supported', 'disabled', 'indexing', or 'enabled'",
+                "title": "Full Text Search",
+                "type": "string"
+              },
+              "notice": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional notice about the docset status",
+                "title": "Notice"
+              }
+            },
+            "required": [
+              "name",
+              "identifier",
+              "platform",
+              "full_text_search"
+            ],
+            "title": "DocsetResult",
+            "type": "object"
+          }
+        },
+        "description": "Result from listing docsets.",
+        "properties": {
+          "docsets": {
+            "description": "List of installed docsets",
+            "items": {
+              "$ref": "#/$defs/DocsetResult"
+            },
+            "title": "Docsets",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Error message if there was an issue",
+            "title": "Error"
+          }
+        },
+        "title": "DocsetResults",
+        "type": "object"
+      }
+    },
+    {
+      "name": "search_documentation",
+      "description": "\n    Search for documentation across docset identifiers and snippets.\n\n    Args:\n        query: The search query string\n        docset_identifiers: Comma-separated list of docset identifiers to search in (from list_installed_docsets)\n        search_snippets: Whether to include snippets in search results\n        max_results: Maximum number of results to return (1-1000)\n\n    Results are automatically truncated if they would exceed 25,000 tokens.\n    ",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "docset_identifiers": {
+            "title": "Docset Identifiers",
+            "type": "string"
+          },
+          "search_snippets": {
+            "default": true,
+            "title": "Search Snippets",
+            "type": "boolean"
+          },
+          "max_results": {
+            "default": 100,
+            "title": "Max Results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query",
+          "docset_identifiers"
+        ],
+        "title": "search_documentationArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "SearchResult": {
+            "description": "A search result from documentation.",
+            "properties": {
+              "name": {
+                "description": "Name of the documentation entry",
+                "title": "Name",
+                "type": "string"
+              },
+              "type": {
+                "description": "Type of result (Function, Class, etc.)",
+                "title": "Type",
+                "type": "string"
+              },
+              "platform": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Platform of the result",
+                "title": "Platform"
+              },
+              "load_url": {
+                "description": "URL to load the documentation",
+                "title": "Load Url",
+                "type": "string"
+              },
+              "docset": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Name of the docset",
+                "title": "Docset"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Additional description",
+                "title": "Description"
+              },
+              "language": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Programming language (snippet results only)",
+                "title": "Language"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tags (snippet results only)",
+                "title": "Tags"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "load_url"
+            ],
+            "title": "SearchResult",
+            "type": "object"
+          }
+        },
+        "description": "Result from searching documentation.",
+        "properties": {
+          "results": {
+            "description": "List of search results",
+            "items": {
+              "$ref": "#/$defs/SearchResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Error message if there was an issue",
+            "title": "Error"
+          }
+        },
+        "title": "SearchResults",
+        "type": "object"
+      }
+    },
+    {
+      "name": "enable_docset_fts",
+      "description": "\n    Enable full-text search for a specific docset.\n\n    Args:\n        identifier: The docset identifier (from list_installed_docsets)\n\n    Returns:\n        True if FTS was successfully enabled, False otherwise\n    ",
+      "inputSchema": {
+        "properties": {
+          "identifier": {
+            "title": "Identifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "title": "enable_docset_ftsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "title": "Result",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "enable_docset_ftsOutput",
+        "type": "object"
+      }
+    },
+    {
+      "name": "load_documentation_page",
+      "description": "\n    Load a documentation page from a load_url returned by search_documentation.\n\n    Args:\n        load_url: The load_url value from a search result (must point to the local Dash API at 127.0.0.1)\n\n    Returns:\n        The documentation page content as plain text with markdown-style links\n    ",
+      "inputSchema": {
+        "properties": {
+          "load_url": {
+            "title": "Load Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "load_url"
+        ],
+        "title": "load_documentation_pageArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "description": "Documentation page content.",
+        "properties": {
+          "content": {
+            "description": "The documentation page content",
+            "title": "Content",
+            "type": "string"
+          },
+          "load_url": {
+            "description": "The URL that was loaded",
+            "title": "Load Url",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Error message if there was an issue",
+            "title": "Error"
+          }
+        },
+        "required": [
+          "content",
+          "load_url"
+        ],
+        "title": "DocumentationPage",
+        "type": "object"
+      }
+    }
+  ]
+}

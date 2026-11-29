@@ -1,0 +1,2 @@
+200 application/json
+{"results":[{"docset":"HTML","description":"Use <script> & `code`\nsecond line","load_url":"http:\/\/127.0.0.1:50810\/Dash\/abcdefgh\/script.html#\/\/dash_ref\/Element\/script\/0","name":"<script> & `tick`\nname","type":"Element","platform":"html"},{}]}

@@ -1,0 +1,2294 @@
+200 text/html
+<!DOCTYPE html><html lang='en'><!--Online page at https://developer.apple.com/documentation/corefoundation/cgfloat-c.typealias?language=objc--><!--Local page at doc://com.apple.documentation/documentation/corefoundation/cgfloat-c.typealias?language=occ--><head><title>CGFloat</title><style type='text/css'>/* basic page layout */
+body {
+    font-family: var(--typography-html-font, system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Helvetica", "Arial", sans-serif);
+    font-size: 1rem;
+    line-height: 1.4705882353;
+    font-weight:400;
+    font-synthesis:none;
+    -webkit-font-smoothing:antialiased;
+    color: text;
+    margin: 0;
+    padding: 0;
+    outline: 0;
+    letter-spacing:-.022em;
+    font-style:normal;
+}
+
+main {
+    outline: 0;
+    margin: 0 0 80px 0;
+}
+
+.section-content, .pagetitle, .localnav {
+    min-width: 530px;
+    max-width: 900px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 0 44px;
+}
+
+.eyebrow {
+    color: #666;
+    font-size: 18px;
+    line-height: 20px;
+    font-weight: 300;
+    margin-bottom: 5px;
+    letter-spacing: normal;
+    display: block;
+}
+
+.pagetitle {
+    margin-top: 30px;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    word-wrap: break-word;
+}
+
+.pagetitle-condensed {
+    font-size: 40px;
+    line-height: 48px;
+    letter-spacing: -0.008em;
+}
+
+/* Overrides for the styles injected by Xcode's "xcdocui.css". */
+#bookmark {
+    position: relative;
+    width: 0.5em;
+    height: 0.5em;
+    margin-left: -0.85em;
+    margin-right: 0.35em;
+    margin-top: 0;
+    display: inline;
+    left: auto;
+    top: auto;
+    vertical-align: middle;
+}
+/* End of bookmark overrides. */
+
+.section {
+    position: relative;
+}
+
+.section-content {
+    margin: 44px auto;
+}
+
+.alt-light {
+    background-color: #fafafa;
+    border-top: 1px solid #fafafa;
+    border-bottom: 1px solid #fafafa;
+}
+
+.alt-light > .section-content {
+    margin: 43px auto;
+}
+
+.topicsummary {
+    float: right;
+    width: 27%;
+    margin-right: 10px;
+}
+
+.primarycontent {
+    width: 67%;
+}
+
+/* paragraphs and text styles */
+p {
+    margin: 0 0 1em 0;
+}
+
+.topic-abstract p {
+    margin: 30px 0;
+}
+
+.topic-abstract {
+    margin-bottom: 30px;
+}
+
+p.no-overview {
+    font-style: italic;
+    color: #666;
+}
+
+a {
+    color: #0088cc;
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+strong {
+    font-weight: 600;   /* semibold */
+    color: #000;
+}
+
+.symbol-name {
+    display: inline-block;
+    word-wrap: break-word;
+}
+
+.symbol-name-decorated .decorator {
+    color: #666;
+}
+
+.symbol-deprecated.symbol-name, .symbol-deprecated.symbol-name:hover {
+    text-decoration: line-through;
+}
+
+
+hr {
+    border-top: 1px solid #d6d6d6;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    margin: 18px 0;
+}
+
+/* task lists */
+.row:after {
+    display: block;
+    clear: both;
+    content: ' ';
+    height: 0;
+}
+
+.task-section-heading {
+    margin: 18px 0;
+}
+
+.task-section-heading .column:first-child {
+    float: left;
+    width: 25%;
+}
+
+.task-section-heading .column:last-child {
+    float: left;
+    width: 75%;
+}
+
+.task-title {
+    font-size: 22px;
+    margin-top: 0;
+    margin-right: 20px;
+}
+
+.task-content, .task-symbols {
+    margin-top: 0.57em;
+}
+
+.task-symbols .symbol {
+    margin: 20px 0;
+}
+
+.task-symbols .symbol:first-child { margin-top: 0; }
+.task-symbols .symbol:last-child { margin-bottom: 0; }
+
+.task-symbols .symbol a.symbol-name {
+    margin-bottom: 0;
+}
+
+.task-symbols .symbol .symbol-abstract {
+    margin-left: 2.55em;
+}
+
+.task-symbols .symbol .symbol-abstract :first-child {
+    margin-top: 0.3em;
+}
+
+.task-symbols .symbol .symbol-abstract :last-child {
+    margin-bottom: 0;
+}
+
+.task-relationships-comma-separated {
+    padding-top: 8px;
+}
+
+ul.task-relationships-list {
+    column-count: 2;
+    list-style-position: inside;
+    margin: 0;
+    padding: 4px 0 0;
+}
+
+ul.task-relationships-list li {
+    margin: 0;
+    padding: 0;
+    line-height: 28px;
+}
+
+/* headings */
+h1 {
+    font-size: 1.8823529412rem;
+    line-height: 1.125;
+    font-weight: 700;
+    margin: 50px 0 18px 0;
+    letter-spacing:.004em;
+}
+
+h2 {
+    font-size: 1.6470588235rem;
+    line-height: 1.1428571429;
+    font-weight: 600;   /* thin */
+    margin: 44px 0 18px 0;
+    letter-spacing:0.007em;
+}
+
+h3 {
+    font-size: 1.4117647059rem;
+    line-height: 1.1666666667;
+    font-weight: 600;   /* light */
+    letter-spacing:.009em;
+    margin: 34px 0 18px 0;
+}
+
+h4, h5, h6 {
+    margin: 24px 0 18px 0;
+}
+
+h4 { color: #000; font-weight: 600; font-size:1.2352941176rem; line-height:1.1904761905;letter-spacing:.011em;}
+h5 { font-size:1.1764705882rem; line-height:1.2;font-weight:600;letter-spacing:.011em }
+
+h6 {
+    font-size:1rem;line-height:1.4705882353;font-weight:600;letter-spacing:-.022em;
+}
+
+/* lists */
+li {
+    margin: 18px 0;
+}
+
+/* tables */
+table {
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+td, th {
+    border-color: #d6d6d6;
+    border-style: solid;
+    border-width: 1px 0;
+    padding: 10px;
+}
+
+th {
+    text-align: left;
+    font-weight: 700;
+}
+
+td :first-child, th :first-child { margin-top: 0; }
+td :last-child, th :last-child { margin-bottom: 0; }
+
+.parameter td {
+    border-width: 1px;
+    padding: 14px;
+}
+
+.parameter:first-child td { border-top-width: 0; }
+.parameter:last-child td { border-bottom-width: 0; }
+
+.parameter td:first-child { border-left-width: 0; }
+.parameter td:last-child { border-right-width: 0; }
+
+.parameters-table .parameter-name { font-weight: bold; }
+
+/* asides */
+aside {
+    border-radius: 4px;
+    background-color: #f8f8f8;
+    padding: 14px;
+    margin: 36px 0;
+}
+
+aside :first-child { margin-top: 0; }
+aside :last-child { margin-bottom: 0; }
+
+aside .aside-name {
+    font-weight: 600;   /* semibold */
+    text-transform: capitalize;
+    margin-bottom: 1em;
+}
+
+aside.aside-note, aside.aside-tip {
+    background-color: #fafafa;
+    border-left: 6px solid #e6e6e6;
+}
+
+aside.aside-note .aside-name, aside.aside-tip .aside-name {
+    color:rgb(105,105,105);
+}
+
+video {
+    max-width:100%;
+}
+
+aside.aside-important {
+    background-color: #fbf8e8;
+    border-left: 6px solid #dac447;
+}
+
+aside.aside-important .aside-name {
+    color: #baa73b;
+}
+
+aside.aside-warning {
+    background-color: #f2dbdc;
+    border-left: 6px solid #ae272f;
+}
+
+aside.aside-warning .aside-name {
+    color: #ae272f;
+}
+
+aside.aside-experiment {
+    background-color: #fbf8ff;
+    border-left: 6px solid #8c28c2;
+}
+
+aside.aside-experiment .aside-name {
+    color: #8c28c2;
+}
+
+/* code */
+pre {
+    background-color: #fafafa;
+    border: 1px solid #e3e3e3;
+    border-radius: 4px;
+    padding: 15px 18px;
+    overflow-x: auto;
+    line-height: 24px;
+}
+
+code {
+    font-family: ui-monospace, Menlo, monospace;
+    letter-spacing:0;
+    font-weight:inherit;
+}
+
+.topic-abstract {
+    font-size:1.2352941176rem;
+    line-height:1.381002381;
+/*    font-weight:400;*/
+    letter-spacing:.011em;
+}
+
+code.code-voice, code.reference {
+    color: #666;
+}
+
+.syntax-keyword { color: #aa0d91; }
+.syntax-type, .syntax-type a { color: #5c2699; }
+.syntax-comment { color: #007400; }
+.syntax-built_in { color: #5c2699; }
+.syntax-number { color: #1c00cf; }
+.syntax-string { color: #c41a16; }
+.syntax-identifier { color: #000000; }
+
+/* figures */
+figure {
+    margin: 22px 0;
+    padding: 0;
+}
+
+figure figcaption {
+    font-size: 12px;
+    color: #666;
+    margin-bottom: 14px;
+}
+
+figure figcaption .caption-title {
+    font-weight: 600;   /* semibold */
+    color: #666;
+}
+
+figure figcaption .caption-content {
+    display: inline-block;
+}
+
+figure figcaption .caption-content :last-child {
+    margin: 0;
+}
+
+.centered-block {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+}
+
+/* sidebar */
+.topicsummary-section {
+    margin: 0 0 28px 0;
+}
+
+.topicsummary-section:after {
+    display: block;
+    clear: both;
+    content: ' ';
+    height: 0px;
+}
+
+.topicsummary-section-label {
+    font-weight: 600;   /* semibold */
+    margin: 0 0 4px 0;
+}
+
+.topicsummary-section-list {
+    list-style-type: none;
+    margin: 0;
+    padding: 0;
+}
+
+.topicsummary-section-item {
+    margin: 2px 0;
+    padding: 0;
+}
+
+.topicsummary-section-item.languages-list-item {
+    float: left;
+    border-left: 1px solid #d6d6d6;
+    padding: 0 10px;
+}
+
+.topicsummary-section-item.languages-list-item:first-child {
+    border-left: none;
+    padding-left: 0;
+}
+
+.topicsummary-section-item.languages-list-item.current-language {
+    color: #000;
+}
+
+/* violators */
+.violator {
+    white-space: nowrap;
+    border: 1px solid #999;
+    color: #999;
+    text-align: center;
+    display: inline-block;
+    background: transparent;
+}
+
+.violator-inline {
+    border-radius: 3px;
+    padding: 1px 8px 2px;
+    font-weight: 300;
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: normal;
+}
+
+.violator-deprecated {
+    border: 1px solid #f46c0e;
+    color: #f46c0e;
+}
+
+.sdk-violator {
+    margin-left: 0.44rem;
+}
+
+.symbol-violator {
+    vertical-align: text-top;
+}
+
+.symbol-data {
+    margin-left: 2.25rem;
+    margin-top: 0.3em;
+}
+
+.symbol-data-inline {
+    margin-left: 0.5rem;
+    margin-top: 0;
+}
+
+/* generic constraints */
+.generic-constraints {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.generic-constraint {
+    margin: 0 0 1rem 0;
+    color: #666;
+}
+
+/* protocol requirements */
+.topic-required {
+    font-size: 0.9em;
+}
+
+/* button */
+.button {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-sizing: content-box;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    line-height: inherit;
+    overflow: visible;
+    vertical-align: inherit;
+    button: disabled;
+    cursor: default;
+}
+
+.button {
+    font-size: 17px;
+    line-height: 1.52947;
+    font-weight: 200;
+    letter-spacing: 0.021em;
+    background-color: #0070c9;
+    background: linear-gradient(#42a1ec, #0070c9);
+    border-color: #07c;
+    border-width: 1px;
+    border-style: solid;
+    border-radius: 4px;
+    color: white;
+    cursor: pointer;
+    display: inline-block;
+    min-width: 30px;
+    padding-left: 15px;
+    padding-right: 15px;
+    padding-top: 3px;
+    padding-bottom: 4px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.button:hover {
+    background-color: #147bcd;
+    background: linear-gradient(#51a9ee, #147bcd);
+    border-color: #1482d0;
+    text-decoration: none;
+}
+
+.button:focus {
+    box-shadow: 0 0 0 3px rgba(131, 192, 253, 0.5);
+    outline: none;
+}
+
+.button:focus[data-focus-method="mouse"]:not(input):not(textarea):not(select), .button:focus[data-focus-method="touch"]:not(input):not(textarea):not(select) {
+    box-shadow: none;
+}
+
+.button:active {
+    background-color: #0067b9;
+    background: linear-gradient(#3d94d9, #0067b9);
+    border-color: #006dbc;
+    outline: none;
+}
+
+.button:disabled, .button.disabled {
+    background-color: #0070c9;
+    background: linear-gradient(#42a1ec, #0070c9);
+    border-color: #07c;
+    color: white;
+    cursor: default;
+    opacity: 0.3;
+}
+
+/* Sample Code Download Button */
+/* There should only be one sample code download button per page. */
+.downloadsample {
+    display: inline-block;
+    margin-top: 0px;
+    margin-bottom: 30px;
+}
+
+.syntax-code-text {
+    color: rgb(0, 0, 0);
+}
+.syntax-keyword {
+    color: rgb(186, 44, 162);
+    font-weight: 500;
+}
+.syntax-identifier {
+    color: rgb(0, 0, 0);
+}
+.syntax-param-name {
+    color: rgb(0, 0, 0);
+}
+.syntax-number {
+    color: rgb(39, 41, 216);
+}
+.syntax-string {
+    color: rgb(210, 46, 27);
+}
+.syntax-type {
+    color: rgb(112, 61, 170);
+}
+.syntax-type .entity-link {
+    color: rgb(112, 61, 170);
+}
+.syntax-attribute {
+    color: rgb(186, 44, 162);
+}
+.syntax-doc-comment {
+    color: rgb(0, 132, 0);
+}
+.syntax-doc-comment-field {
+    color: rgb(0, 132, 0);
+    font-weight: 600;
+}
+.syntax-comment {
+    color: rgb(0, 132, 0);
+}
+.syntax-comment-url {
+    color: rgb(19, 54, 255);
+}
+.syntax-build-config-id {
+    color: rgb(120, 73, 42);
+}
+.syntax-build-config-keyword {
+    color: rgb(120, 73, 42);
+    font-weight: 600;
+}
+.syntax-placeholder {
+    background-color: rgb(187, 187, 187);
+    border-radius: 4px;
+    color: white;
+    padding: 0.2em;
+}
+.syntax-color-literal {
+    border-color: rgba(0, 0, 0, 0.098);
+}
+.code-listing {
+    border-color: rgba(0, 0, 0, 0.098);
+}
+.collapsiblecode-lines {
+    background-color: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.098);
+    color: rgb(0, 0, 0);
+}
+.collapsiblecode-placeholder {
+    background-color: rgba(0, 0, 0, 0.05);
+    color: rgb(0, 0, 0);
+}
+
+.syntax-attribute a {
+    color: inherit;
+}
+
+.row.with-columns {
+    align-items: center;
+    display:grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    grid-gap: var(--col-gap,20px);
+}
+
+.row.with-columns {
+    --col-count: var(--col-count-medium,var(--col-count-large));
+    grid-template-columns: repeat(var(--col-count),1fr);
+    grid-auto-flow: row;
+}
+
+@media only screen and (max-width:735px) {
+    .row.with-columns {
+        --col-count: var(--col-count-small);
+    }
+}
+
+.column {
+    grid-column: span var(--col-span);
+    min-width: 0;
+}
+
+.link-block {
+    margin-bottom:14px;
+}
+
+/* overview cards */
+.overviewcard {
+    background: #f5f5f7;
+    border: 1px solid #fff;
+    border-radius: 15px;
+}
+
+body.dash_xcode12 * + .overviewcard, body.dash_xcode12 .overviewcard + * {
+    margin-top: 1.6em;
+}
+
+.overviewcard > * {
+    padding: 20px;
+}
+
+.overviewcard-head {
+    background: #e8e8ed;
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+}
+
+.overviewcard-head > :first-child, .overviewcard-content > :first-child { margin-top: 0; }
+.overviewcard-head > :last-child, .overviewcard-content > :last-child { margin-bottom: 0; }
+
+a .syntax-identifier {
+    color:inherit;
+}
+
+a.symbol-name span.text, a.symbol-name span.label {
+    color:rgba(0, 0, 0, 0.498);
+}
+.breadcrumb {
+    font-size: 14px;
+    font-weight: 400;
+    margin-top: 40px;
+    height: auto;
+/*    display:inline-block;*/
+}
+
+.localnav-menu-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.localnav-menu-item {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: inline-block;
+}
+
+.more {
+    margin-right: 15px;
+}
+
+.more::after {
+    margin-left: 15px;
+    font-size: 14px;
+    content: "›";
+    color: #999;
+    font-weight: 300;
+    vertical-align: middle;
+}
+
+.localnav-menu-link {
+    max-width: 15rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    display: inline-block;
+    line-height: 22px;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+}
+.section-content, .pagetitle, .localnav {
+    min-width: 0;
+    max-width: none;
+    padding: 0px 25px;
+}
+
+main {
+    margin-bottom: 0px;
+}
+
+.breadcrumb {
+    margin-top: 15px;
+}
+
+.localnav-menu-link {
+    max-width: none;
+}
+
+.violator-inline {
+    vertical-align: text-top;
+}
+
+.alt-light hr {
+    display: none;
+}
+
+.alt-light .column {
+    width: 100% !important;
+    float: none !important;
+}
+
+.alt-light h3 {
+    border-bottom: 1px solid #d6d6d6;
+    padding-bottom: 10px;
+    padding-top: 25px;
+}
+
+@media all and (max-width: 750px) {
+    .column {
+        width: 100% !important;
+        float: none !important;
+    }
+    
+    ul.task-relationships-list {
+        column-count: 1;
+    }
+    .section-content {
+        margin-top: 25px;
+    }
+    .topicsummary-section {
+        margin-bottom: 10px;
+    }
+}
+
+.params > dt {
+    margin-left: 0;
+    padding-left: 1rem;
+    padding-top: 1rem;
+}
+
+.params > dt:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+
+.params > dd {
+    padding-bottom: 1.55556rem;
+}
+
+.symbol-name {
+    word-break: break-word;
+}
+
+code.param-name {
+    font-weight:700;
+}
+
+.params dt.term {
+    font-weight:700;
+}
+
+figure figcaption .caption-title {
+    margin-right: 5px;
+}
+
+body {
+    background-color: white;
+}
+
+.dashAnchor + .symbol-name {
+    font-size:1rem; font-weight:500;line-height:1.5;letter-spacing:.011em;
+}
+
+.symbol-preview * {
+    font-size:15px !important;
+    font-weight:normal !important;
+    line-height: 22px !important;
+}
+
+.symbol-preview .section-content {
+    margin: 0px;
+    padding:0 20px;
+}
+
+.symbol-preview .topic-abstract {
+    margin: 13px 0;
+}
+
+.symbol-preview .topic-abstract p {
+    margin: 10px 0;
+}
+
+.symbol-preview h1, .symbol-preview h2, .symbol-preview h3, .symbol-preview h4, .symbol-preview h5, .symbol-preview h6 {
+    font-weight: bold !important;
+    margin: 28px 0 10px 0;
+    border-bottom: none;
+    padding:0px;
+}
+
+pre {
+    white-space: pre-wrap;
+}
+
+figure div.code-listing pre.code-source {
+    white-space: pre;
+}
+
+.symbol-preview pre {
+    white-space: pre-wrap;
+    border:none;
+    padding:0px;
+}
+
+.symbol-preview .params > dd {
+    padding-bottom:0px;
+    margin-left:20px;
+}
+
+.symbol-preview .params > dt {
+    padding-top:0px;
+    border-top:none;
+    padding-left:0px;
+}
+
+ul.task-relationships-list {
+    column-count: 1;
+    list-style-type: none;
+}
+
+.symbol-preview {
+    margin-bottom:50px;
+}
+
+.symbol-preview pre {
+    overflow-x: visible;
+}
+
+.symbol-preview pre.code-source {
+    overflow-x:scroll;
+}
+
+.symbol-preview figure figcaption {
+    font-size:12px !important;
+}
+
+.symbol-preview .violator-inline {
+    font-size:11px !important;
+    font-weight:300 !important;
+    line-height:1.2 !important;
+}
+
+.overflow-visible, .overflow-visible a, .overflow-visible code {
+    white-space: nowrap;
+    overflow: visible;
+    width:100%;
+}
+
+.symbol-preview aside .aside-name, .symbol-preview strong {
+    font-weight: 600 !important;
+}
+
+.symbol-preview aside {
+    margin: 10px 0;
+}
+
+.violator-required {
+    border: 1px solid #333;
+    color: #333;
+}
+
+.dash-indent {
+    display: inline-block;
+    opacity:0;
+}
+
+h5, h6 {
+    font-size: 14px;
+}
+
+.topicsummary-section-list {
+    overflow-x:auto;
+}
+
+.symbol-name-icon {
+    margin-right: 0.5em;
+    vertical-align:-2px;
+}
+
+.availability-constraint .syntax-type {
+    font-family: 'SF Mono', 'Menlo', monospace;
+}
+
+.availability-constraint .syntax-type {
+    color: #666;
+    color: -apple-system-secondary-label;
+}
+
+a .display_name_code_text
+{
+    color: #666;
+    color: -apple-system-secondary-label;
+}
+
+a:hover .display_name_code_text
+{
+    text-decoration:none;
+}
+
+strong.caption-title
+{
+    color:#666;
+}
+
+body.dash_xcode12 p {
+    margin:0;
+}
+
+body.dash_xcode12 ol+*, body.dash_xcode12 p+*, body.dash_xcode12 ul+* {
+    margin-top: .8em;
+}
+
+body.dash_xcode12 ol+h1,body.dash_xcode12 ol+h2,body.dash_xcode12 ol+h3,body.dash_xcode12 ol+h4,body.dash_xcode12 ol+h5,body.dash_xcode12 ol+h6,body.dash_xcode12 p+h1,body.dash_xcode12 p+h2,body.dash_xcode12 p+h3,body.dash_xcode12 p+h4,body.dash_xcode12 p+h5,body.dash_xcode12 p+h6,body.dash_xcode12 ul+h1,body.dash_xcode12 ul+h2,body.dash_xcode12 ul+h3,body.dash_xcode12 ul+h4,body.dash_xcode12 ul+h5,body.dash_xcode12 ul+h6 {
+    margin-top:1.6em;
+}
+
+body.dash_xcode12 .symbol-data {
+    margin-bottom:1em;
+}
+
+
+body.dash_xcode12 .param-symbol .property-name, body.dash_xcode12 .param-symbol .property-name code {
+    font-size:1.05em;
+    font-weight:bold !important;
+}
+
+body.dash_xcode12 .property-metadata {
+    color: #666;
+}
+
+body.dash_xcode12 .param+.param {
+    padding-top:3em;
+}
+
+body.dash_xcode12 .param-content p:first-child {
+    display:inline;
+}
+
+body.dash_xcode12 .param-content {
+    margin-left:15px;
+}
+
+.topic-abstract {
+    margin-top:40px;
+}
+
+table code {
+    word-break: normal;
+}
+
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+    color: slategray;
+}
+
+.token.punctuation {
+    color: #999;
+}
+
+.token.namespace {
+    opacity: .7;
+}
+
+.token.property,
+.token.tag,
+.token.boolean,
+.token.number,
+.token.constant,
+.token.symbol,
+.token.deleted {
+    color: #905;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+    color: #690;
+}
+
+.token.operator,
+.token.entity,
+.token.url,
+.language-css .token.string,
+.style .token.string {
+    color: #9a6e3a;
+    /* This background color was intended by the author of this theme. */
+    background: hsla(0, 0%, 100%, .5);
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+    color: #07a;
+}
+
+.token.function,
+.token.class-name {
+    color: #DD4A68;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+    color: #e90;
+}
+
+.token.important,
+.token.bold {
+    font-weight: bold;
+}
+.token.italic {
+    font-style: italic;
+}
+
+.token.entity {
+    cursor: help;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap:0 1.8rem;
+}
+
+.tabs label {
+  order: 1;
+  display: block;
+  padding: 0rem 0rem;
+  margin-right: 0rem;
+  cursor: pointer;
+}
+
+.tabs li {
+    border-bottom: 1px solid;
+    border-color: #b2b2b2;
+    color: #b2b2b2;
+}
+
+
+
+.tab {
+  order: 99;
+  flex-grow: 1;
+  width: 100%;
+  display: none;
+  padding: 0rem;
+  background: #fff;
+}
+
+.tabs input[type="radio"] {
+  display: none;
+}
+
+.tabs input[type="radio"]:checked+label {
+  background: #fff;
+}
+
+input[type="radio"] {
+  display: none;
+}
+
+#tab1:checked ~ .nav-tabs #tabItem1,
+#tab2:checked ~ .nav-tabs #tabItem2,
+#tab3:checked ~ .nav-tabs #tabItem3,
+#tab4:checked ~ .nav-tabs #tabItem4,
+#tab5:checked ~ .nav-tabs #tabItem5,
+#tab6:checked ~ .nav-tabs #tabItem6,
+#tab7:checked ~ .nav-tabs #tabItem7,
+#tab8:checked ~ .nav-tabs #tabItem8,
+#tab9:checked ~ .nav-tabs #tabItem9,
+#tab10:checked ~ .nav-tabs #tabItem10,
+#tab11:checked ~ .nav-tabs #tabItem11,
+#tab12:checked ~ .nav-tabs #tabItem12,
+#tab13:checked ~ .nav-tabs #tabItem13,
+#tab14:checked ~ .nav-tabs #tabItem14,
+#tab15:checked ~ .nav-tabs #tabItem15,
+#tab16:checked ~ .nav-tabs #tabItem16,
+#tab17:checked ~ .nav-tabs #tabItem17,
+#tab18:checked ~ .nav-tabs #tabItem18,
+#tab19:checked ~ .nav-tabs #tabItem19,
+#tab20:checked ~ .nav-tabs #tabItem20,
+#tab21:checked ~ .nav-tabs #tabItem21,
+#tab22:checked ~ .nav-tabs #tabItem22,
+#tab23:checked ~ .nav-tabs #tabItem23,
+#tab24:checked ~ .nav-tabs #tabItem24,
+#tab25:checked ~ .nav-tabs #tabItem25,
+#tab26:checked ~ .nav-tabs #tabItem26,
+#tab27:checked ~ .nav-tabs #tabItem27,
+#tab28:checked ~ .nav-tabs #tabItem28,
+#tab29:checked ~ .nav-tabs #tabItem29,
+#tab30:checked ~ .nav-tabs #tabItem30,
+#tab31:checked ~ .nav-tabs #tabItem31,
+#tab32:checked ~ .nav-tabs #tabItem32,
+#tab33:checked ~ .nav-tabs #tabItem33,
+#tab34:checked ~ .nav-tabs #tabItem34,
+#tab35:checked ~ .nav-tabs #tabItem35,
+#tab36:checked ~ .nav-tabs #tabItem36,
+#tab37:checked ~ .nav-tabs #tabItem37,
+#tab38:checked ~ .nav-tabs #tabItem38,
+#tab39:checked ~ .nav-tabs #tabItem39,
+#tab40:checked ~ .nav-tabs #tabItem40,
+#tab41:checked ~ .nav-tabs #tabItem41,
+#tab42:checked ~ .nav-tabs #tabItem42,
+#tab43:checked ~ .nav-tabs #tabItem43,
+#tab44:checked ~ .nav-tabs #tabItem44,
+#tab45:checked ~ .nav-tabs #tabItem45,
+#tab46:checked ~ .nav-tabs #tabItem46,
+#tab47:checked ~ .nav-tabs #tabItem47,
+#tab48:checked ~ .nav-tabs #tabItem48,
+#tab49:checked ~ .nav-tabs #tabItem49,
+#tab50:checked ~ .nav-tabs #tabItem50,
+#tab51:checked ~ .nav-tabs #tabItem51,
+#tab52:checked ~ .nav-tabs #tabItem52,
+#tab53:checked ~ .nav-tabs #tabItem53,
+#tab54:checked ~ .nav-tabs #tabItem54,
+#tab55:checked ~ .nav-tabs #tabItem55,
+#tab56:checked ~ .nav-tabs #tabItem56,
+#tab57:checked ~ .nav-tabs #tabItem57,
+#tab58:checked ~ .nav-tabs #tabItem58,
+#tab59:checked ~ .nav-tabs #tabItem59,
+#tab60:checked ~ .nav-tabs #tabItem60,
+#tab61:checked ~ .nav-tabs #tabItem61,
+#tab62:checked ~ .nav-tabs #tabItem62,
+#tab63:checked ~ .nav-tabs #tabItem63,
+#tab64:checked ~ .nav-tabs #tabItem64,
+#tab65:checked ~ .nav-tabs #tabItem65,
+#tab66:checked ~ .nav-tabs #tabItem66,
+#tab67:checked ~ .nav-tabs #tabItem67,
+#tab68:checked ~ .nav-tabs #tabItem68,
+#tab69:checked ~ .nav-tabs #tabItem69,
+#tab70:checked ~ .nav-tabs #tabItem70,
+#tab71:checked ~ .nav-tabs #tabItem71,
+#tab72:checked ~ .nav-tabs #tabItem72,
+#tab73:checked ~ .nav-tabs #tabItem73,
+#tab74:checked ~ .nav-tabs #tabItem74,
+#tab75:checked ~ .nav-tabs #tabItem75,
+#tab76:checked ~ .nav-tabs #tabItem76,
+#tab77:checked ~ .nav-tabs #tabItem77,
+#tab78:checked ~ .nav-tabs #tabItem78,
+#tab79:checked ~ .nav-tabs #tabItem79,
+#tab80:checked ~ .nav-tabs #tabItem80,
+#tab81:checked ~ .nav-tabs #tabItem81,
+#tab82:checked ~ .nav-tabs #tabItem82,
+#tab83:checked ~ .nav-tabs #tabItem83,
+#tab84:checked ~ .nav-tabs #tabItem84,
+#tab85:checked ~ .nav-tabs #tabItem85,
+#tab86:checked ~ .nav-tabs #tabItem86,
+#tab87:checked ~ .nav-tabs #tabItem87,
+#tab88:checked ~ .nav-tabs #tabItem88,
+#tab89:checked ~ .nav-tabs #tabItem89,
+#tab90:checked ~ .nav-tabs #tabItem90,
+#tab91:checked ~ .nav-tabs #tabItem91,
+#tab92:checked ~ .nav-tabs #tabItem92,
+#tab93:checked ~ .nav-tabs #tabItem93,
+#tab94:checked ~ .nav-tabs #tabItem94,
+#tab95:checked ~ .nav-tabs #tabItem95,
+#tab96:checked ~ .nav-tabs #tabItem96,
+#tab97:checked ~ .nav-tabs #tabItem97,
+#tab98:checked ~ .nav-tabs #tabItem98,
+#tab99:checked ~ .nav-tabs #tabItem99,
+#tab100:checked ~ .nav-tabs #tabItem100,
+#tab101:checked ~ .nav-tabs #tabItem101,
+#tab102:checked ~ .nav-tabs #tabItem102,
+#tab103:checked ~ .nav-tabs #tabItem103,
+#tab104:checked ~ .nav-tabs #tabItem104,
+#tab105:checked ~ .nav-tabs #tabItem105,
+#tab106:checked ~ .nav-tabs #tabItem106,
+#tab107:checked ~ .nav-tabs #tabItem107,
+#tab108:checked ~ .nav-tabs #tabItem108,
+#tab109:checked ~ .nav-tabs #tabItem109,
+#tab110:checked ~ .nav-tabs #tabItem110,
+#tab111:checked ~ .nav-tabs #tabItem111,
+#tab112:checked ~ .nav-tabs #tabItem112,
+#tab113:checked ~ .nav-tabs #tabItem113,
+#tab114:checked ~ .nav-tabs #tabItem114,
+#tab115:checked ~ .nav-tabs #tabItem115,
+#tab116:checked ~ .nav-tabs #tabItem116,
+#tab117:checked ~ .nav-tabs #tabItem117,
+#tab118:checked ~ .nav-tabs #tabItem118,
+#tab119:checked ~ .nav-tabs #tabItem119,
+#tab120:checked ~ .nav-tabs #tabItem120,
+#tab121:checked ~ .nav-tabs #tabItem121,
+#tab122:checked ~ .nav-tabs #tabItem122,
+#tab123:checked ~ .nav-tabs #tabItem123,
+#tab124:checked ~ .nav-tabs #tabItem124,
+#tab125:checked ~ .nav-tabs #tabItem125,
+#tab126:checked ~ .nav-tabs #tabItem126,
+#tab127:checked ~ .nav-tabs #tabItem127,
+#tab128:checked ~ .nav-tabs #tabItem128,
+#tab129:checked ~ .nav-tabs #tabItem129,
+#tab130:checked ~ .nav-tabs #tabItem130,
+#tab131:checked ~ .nav-tabs #tabItem131,
+#tab132:checked ~ .nav-tabs #tabItem132,
+#tab133:checked ~ .nav-tabs #tabItem133,
+#tab134:checked ~ .nav-tabs #tabItem134,
+#tab135:checked ~ .nav-tabs #tabItem135,
+#tab136:checked ~ .nav-tabs #tabItem136,
+#tab137:checked ~ .nav-tabs #tabItem137,
+#tab138:checked ~ .nav-tabs #tabItem138,
+#tab139:checked ~ .nav-tabs #tabItem139,
+#tab140:checked ~ .nav-tabs #tabItem140,
+#tab141:checked ~ .nav-tabs #tabItem141,
+#tab142:checked ~ .nav-tabs #tabItem142,
+#tab143:checked ~ .nav-tabs #tabItem143,
+#tab144:checked ~ .nav-tabs #tabItem144,
+#tab145:checked ~ .nav-tabs #tabItem145,
+#tab146:checked ~ .nav-tabs #tabItem146,
+#tab147:checked ~ .nav-tabs #tabItem147,
+#tab148:checked ~ .nav-tabs #tabItem148,
+#tab149:checked ~ .nav-tabs #tabItem149,
+#tab150:checked ~ .nav-tabs #tabItem150,
+#tab151:checked ~ .nav-tabs #tabItem151,
+#tab152:checked ~ .nav-tabs #tabItem152,
+#tab153:checked ~ .nav-tabs #tabItem153,
+#tab154:checked ~ .nav-tabs #tabItem154,
+#tab155:checked ~ .nav-tabs #tabItem155,
+#tab156:checked ~ .nav-tabs #tabItem156,
+#tab157:checked ~ .nav-tabs #tabItem157,
+#tab158:checked ~ .nav-tabs #tabItem158,
+#tab159:checked ~ .nav-tabs #tabItem159,
+#tab160:checked ~ .nav-tabs #tabItem160,
+#tab161:checked ~ .nav-tabs #tabItem161,
+#tab162:checked ~ .nav-tabs #tabItem162,
+#tab163:checked ~ .nav-tabs #tabItem163,
+#tab164:checked ~ .nav-tabs #tabItem164,
+#tab165:checked ~ .nav-tabs #tabItem165,
+#tab166:checked ~ .nav-tabs #tabItem166,
+#tab167:checked ~ .nav-tabs #tabItem167,
+#tab168:checked ~ .nav-tabs #tabItem168,
+#tab169:checked ~ .nav-tabs #tabItem169,
+#tab170:checked ~ .nav-tabs #tabItem170,
+#tab171:checked ~ .nav-tabs #tabItem171,
+#tab172:checked ~ .nav-tabs #tabItem172,
+#tab173:checked ~ .nav-tabs #tabItem173,
+#tab174:checked ~ .nav-tabs #tabItem174,
+#tab175:checked ~ .nav-tabs #tabItem175,
+#tab176:checked ~ .nav-tabs #tabItem176,
+#tab177:checked ~ .nav-tabs #tabItem177,
+#tab178:checked ~ .nav-tabs #tabItem178,
+#tab179:checked ~ .nav-tabs #tabItem179,
+#tab180:checked ~ .nav-tabs #tabItem180,
+#tab181:checked ~ .nav-tabs #tabItem181,
+#tab182:checked ~ .nav-tabs #tabItem182,
+#tab183:checked ~ .nav-tabs #tabItem183,
+#tab184:checked ~ .nav-tabs #tabItem184,
+#tab185:checked ~ .nav-tabs #tabItem185,
+#tab186:checked ~ .nav-tabs #tabItem186,
+#tab187:checked ~ .nav-tabs #tabItem187,
+#tab188:checked ~ .nav-tabs #tabItem188,
+#tab189:checked ~ .nav-tabs #tabItem189,
+#tab190:checked ~ .nav-tabs #tabItem190,
+#tab191:checked ~ .nav-tabs #tabItem191,
+#tab192:checked ~ .nav-tabs #tabItem192,
+#tab193:checked ~ .nav-tabs #tabItem193,
+#tab194:checked ~ .nav-tabs #tabItem194,
+#tab195:checked ~ .nav-tabs #tabItem195,
+#tab196:checked ~ .nav-tabs #tabItem196,
+#tab197:checked ~ .nav-tabs #tabItem197,
+#tab198:checked ~ .nav-tabs #tabItem198,
+#tab199:checked ~ .nav-tabs #tabItem199,
+#tab200:checked ~ .nav-tabs #tabItem200,
+#tab201:checked ~ .nav-tabs #tabItem201,
+#tab202:checked ~ .nav-tabs #tabItem202,
+#tab203:checked ~ .nav-tabs #tabItem203,
+#tab204:checked ~ .nav-tabs #tabItem204,
+#tab205:checked ~ .nav-tabs #tabItem205,
+#tab206:checked ~ .nav-tabs #tabItem206,
+#tab207:checked ~ .nav-tabs #tabItem207,
+#tab208:checked ~ .nav-tabs #tabItem208,
+#tab209:checked ~ .nav-tabs #tabItem209,
+#tab210:checked ~ .nav-tabs #tabItem210,
+#tab211:checked ~ .nav-tabs #tabItem211,
+#tab212:checked ~ .nav-tabs #tabItem212,
+#tab213:checked ~ .nav-tabs #tabItem213,
+#tab214:checked ~ .nav-tabs #tabItem214,
+#tab215:checked ~ .nav-tabs #tabItem215,
+#tab216:checked ~ .nav-tabs #tabItem216,
+#tab217:checked ~ .nav-tabs #tabItem217,
+#tab218:checked ~ .nav-tabs #tabItem218,
+#tab219:checked ~ .nav-tabs #tabItem219,
+#tab220:checked ~ .nav-tabs #tabItem220,
+#tab221:checked ~ .nav-tabs #tabItem221,
+#tab222:checked ~ .nav-tabs #tabItem222,
+#tab223:checked ~ .nav-tabs #tabItem223,
+#tab224:checked ~ .nav-tabs #tabItem224,
+#tab225:checked ~ .nav-tabs #tabItem225,
+#tab226:checked ~ .nav-tabs #tabItem226,
+#tab227:checked ~ .nav-tabs #tabItem227,
+#tab228:checked ~ .nav-tabs #tabItem228,
+#tab229:checked ~ .nav-tabs #tabItem229,
+#tab230:checked ~ .nav-tabs #tabItem230,
+#tab231:checked ~ .nav-tabs #tabItem231,
+#tab232:checked ~ .nav-tabs #tabItem232,
+#tab233:checked ~ .nav-tabs #tabItem233,
+#tab234:checked ~ .nav-tabs #tabItem234,
+#tab235:checked ~ .nav-tabs #tabItem235,
+#tab236:checked ~ .nav-tabs #tabItem236,
+#tab237:checked ~ .nav-tabs #tabItem237,
+#tab238:checked ~ .nav-tabs #tabItem238,
+#tab239:checked ~ .nav-tabs #tabItem239,
+#tab240:checked ~ .nav-tabs #tabItem240,
+#tab241:checked ~ .nav-tabs #tabItem241,
+#tab242:checked ~ .nav-tabs #tabItem242,
+#tab243:checked ~ .nav-tabs #tabItem243,
+#tab244:checked ~ .nav-tabs #tabItem244,
+#tab245:checked ~ .nav-tabs #tabItem245,
+#tab246:checked ~ .nav-tabs #tabItem246,
+#tab247:checked ~ .nav-tabs #tabItem247,
+#tab248:checked ~ .nav-tabs #tabItem248,
+#tab249:checked ~ .nav-tabs #tabItem249,
+#tab250:checked ~ .nav-tabs #tabItem250,
+#tab251:checked ~ .nav-tabs #tabItem251,
+#tab252:checked ~ .nav-tabs #tabItem252,
+#tab253:checked ~ .nav-tabs #tabItem253,
+#tab254:checked ~ .nav-tabs #tabItem254,
+#tab255:checked ~ .nav-tabs #tabItem255,
+#tab256:checked ~ .nav-tabs #tabItem256,
+#tab257:checked ~ .nav-tabs #tabItem257,
+#tab258:checked ~ .nav-tabs #tabItem258,
+#tab259:checked ~ .nav-tabs #tabItem259,
+#tab260:checked ~ .nav-tabs #tabItem260,
+#tab261:checked ~ .nav-tabs #tabItem261,
+#tab262:checked ~ .nav-tabs #tabItem262,
+#tab263:checked ~ .nav-tabs #tabItem263,
+#tab264:checked ~ .nav-tabs #tabItem264,
+#tab265:checked ~ .nav-tabs #tabItem265,
+#tab266:checked ~ .nav-tabs #tabItem266,
+#tab267:checked ~ .nav-tabs #tabItem267,
+#tab268:checked ~ .nav-tabs #tabItem268,
+#tab269:checked ~ .nav-tabs #tabItem269,
+#tab270:checked ~ .nav-tabs #tabItem270,
+#tab271:checked ~ .nav-tabs #tabItem271,
+#tab272:checked ~ .nav-tabs #tabItem272,
+#tab273:checked ~ .nav-tabs #tabItem273,
+#tab274:checked ~ .nav-tabs #tabItem274,
+#tab275:checked ~ .nav-tabs #tabItem275,
+#tab276:checked ~ .nav-tabs #tabItem276,
+#tab277:checked ~ .nav-tabs #tabItem277,
+#tab278:checked ~ .nav-tabs #tabItem278,
+#tab279:checked ~ .nav-tabs #tabItem279,
+#tab280:checked ~ .nav-tabs #tabItem280,
+#tab281:checked ~ .nav-tabs #tabItem281,
+#tab282:checked ~ .nav-tabs #tabItem282,
+#tab283:checked ~ .nav-tabs #tabItem283,
+#tab284:checked ~ .nav-tabs #tabItem284,
+#tab285:checked ~ .nav-tabs #tabItem285,
+#tab286:checked ~ .nav-tabs #tabItem286,
+#tab287:checked ~ .nav-tabs #tabItem287,
+#tab288:checked ~ .nav-tabs #tabItem288,
+#tab289:checked ~ .nav-tabs #tabItem289,
+#tab290:checked ~ .nav-tabs #tabItem290,
+#tab291:checked ~ .nav-tabs #tabItem291,
+#tab292:checked ~ .nav-tabs #tabItem292,
+#tab293:checked ~ .nav-tabs #tabItem293,
+#tab294:checked ~ .nav-tabs #tabItem294,
+#tab295:checked ~ .nav-tabs #tabItem295,
+#tab296:checked ~ .nav-tabs #tabItem296,
+#tab297:checked ~ .nav-tabs #tabItem297,
+#tab298:checked ~ .nav-tabs #tabItem298,
+#tab299:checked ~ .nav-tabs #tabItem299,
+#tab300:checked ~ .nav-tabs #tabItem300,
+#tab301:checked ~ .nav-tabs #tabItem301,
+#tab302:checked ~ .nav-tabs #tabItem302,
+#tab303:checked ~ .nav-tabs #tabItem303,
+#tab304:checked ~ .nav-tabs #tabItem304,
+#tab305:checked ~ .nav-tabs #tabItem305,
+#tab306:checked ~ .nav-tabs #tabItem306,
+#tab307:checked ~ .nav-tabs #tabItem307,
+#tab308:checked ~ .nav-tabs #tabItem308,
+#tab309:checked ~ .nav-tabs #tabItem309,
+#tab310:checked ~ .nav-tabs #tabItem310,
+#tab311:checked ~ .nav-tabs #tabItem311,
+#tab312:checked ~ .nav-tabs #tabItem312,
+#tab313:checked ~ .nav-tabs #tabItem313,
+#tab314:checked ~ .nav-tabs #tabItem314,
+#tab315:checked ~ .nav-tabs #tabItem315,
+#tab316:checked ~ .nav-tabs #tabItem316,
+#tab317:checked ~ .nav-tabs #tabItem317,
+#tab318:checked ~ .nav-tabs #tabItem318,
+#tab319:checked ~ .nav-tabs #tabItem319,
+#tab320:checked ~ .nav-tabs #tabItem320,
+#tab321:checked ~ .nav-tabs #tabItem321,
+#tab322:checked ~ .nav-tabs #tabItem322,
+#tab323:checked ~ .nav-tabs #tabItem323,
+#tab324:checked ~ .nav-tabs #tabItem324,
+#tab325:checked ~ .nav-tabs #tabItem325,
+#tab326:checked ~ .nav-tabs #tabItem326,
+#tab327:checked ~ .nav-tabs #tabItem327,
+#tab328:checked ~ .nav-tabs #tabItem328,
+#tab329:checked ~ .nav-tabs #tabItem329,
+#tab330:checked ~ .nav-tabs #tabItem330,
+#tab331:checked ~ .nav-tabs #tabItem331,
+#tab332:checked ~ .nav-tabs #tabItem332,
+#tab333:checked ~ .nav-tabs #tabItem333,
+#tab334:checked ~ .nav-tabs #tabItem334,
+#tab335:checked ~ .nav-tabs #tabItem335,
+#tab336:checked ~ .nav-tabs #tabItem336,
+#tab337:checked ~ .nav-tabs #tabItem337,
+#tab338:checked ~ .nav-tabs #tabItem338,
+#tab339:checked ~ .nav-tabs #tabItem339,
+#tab340:checked ~ .nav-tabs #tabItem340,
+#tab341:checked ~ .nav-tabs #tabItem341,
+#tab342:checked ~ .nav-tabs #tabItem342,
+#tab343:checked ~ .nav-tabs #tabItem343,
+#tab344:checked ~ .nav-tabs #tabItem344,
+#tab345:checked ~ .nav-tabs #tabItem345,
+#tab346:checked ~ .nav-tabs #tabItem346,
+#tab347:checked ~ .nav-tabs #tabItem347,
+#tab348:checked ~ .nav-tabs #tabItem348,
+#tab349:checked ~ .nav-tabs #tabItem349,
+#tab350:checked ~ .nav-tabs #tabItem350,
+#tab351:checked ~ .nav-tabs #tabItem351,
+#tab352:checked ~ .nav-tabs #tabItem352,
+#tab353:checked ~ .nav-tabs #tabItem353,
+#tab354:checked ~ .nav-tabs #tabItem354,
+#tab355:checked ~ .nav-tabs #tabItem355,
+#tab356:checked ~ .nav-tabs #tabItem356,
+#tab357:checked ~ .nav-tabs #tabItem357,
+#tab358:checked ~ .nav-tabs #tabItem358,
+#tab359:checked ~ .nav-tabs #tabItem359,
+#tab360:checked ~ .nav-tabs #tabItem360,
+#tab361:checked ~ .nav-tabs #tabItem361,
+#tab362:checked ~ .nav-tabs #tabItem362,
+#tab363:checked ~ .nav-tabs #tabItem363,
+#tab364:checked ~ .nav-tabs #tabItem364,
+#tab365:checked ~ .nav-tabs #tabItem365,
+#tab366:checked ~ .nav-tabs #tabItem366,
+#tab367:checked ~ .nav-tabs #tabItem367,
+#tab368:checked ~ .nav-tabs #tabItem368,
+#tab369:checked ~ .nav-tabs #tabItem369,
+#tab370:checked ~ .nav-tabs #tabItem370,
+#tab371:checked ~ .nav-tabs #tabItem371,
+#tab372:checked ~ .nav-tabs #tabItem372,
+#tab373:checked ~ .nav-tabs #tabItem373,
+#tab374:checked ~ .nav-tabs #tabItem374,
+#tab375:checked ~ .nav-tabs #tabItem375,
+#tab376:checked ~ .nav-tabs #tabItem376,
+#tab377:checked ~ .nav-tabs #tabItem377,
+#tab378:checked ~ .nav-tabs #tabItem378,
+#tab379:checked ~ .nav-tabs #tabItem379,
+#tab380:checked ~ .nav-tabs #tabItem380,
+#tab381:checked ~ .nav-tabs #tabItem381,
+#tab382:checked ~ .nav-tabs #tabItem382,
+#tab383:checked ~ .nav-tabs #tabItem383,
+#tab384:checked ~ .nav-tabs #tabItem384,
+#tab385:checked ~ .nav-tabs #tabItem385,
+#tab386:checked ~ .nav-tabs #tabItem386,
+#tab387:checked ~ .nav-tabs #tabItem387,
+#tab388:checked ~ .nav-tabs #tabItem388,
+#tab389:checked ~ .nav-tabs #tabItem389,
+#tab390:checked ~ .nav-tabs #tabItem390,
+#tab391:checked ~ .nav-tabs #tabItem391,
+#tab392:checked ~ .nav-tabs #tabItem392,
+#tab393:checked ~ .nav-tabs #tabItem393,
+#tab394:checked ~ .nav-tabs #tabItem394,
+#tab395:checked ~ .nav-tabs #tabItem395,
+#tab396:checked ~ .nav-tabs #tabItem396,
+#tab397:checked ~ .nav-tabs #tabItem397,
+#tab398:checked ~ .nav-tabs #tabItem398,
+#tab399:checked ~ .nav-tabs #tabItem399,
+#tab400:checked ~ .nav-tabs #tabItem400,
+#tab401:checked ~ .nav-tabs #tabItem401,
+#tab402:checked ~ .nav-tabs #tabItem402,
+#tab403:checked ~ .nav-tabs #tabItem403,
+#tab404:checked ~ .nav-tabs #tabItem404,
+#tab405:checked ~ .nav-tabs #tabItem405,
+#tab406:checked ~ .nav-tabs #tabItem406,
+#tab407:checked ~ .nav-tabs #tabItem407,
+#tab408:checked ~ .nav-tabs #tabItem408,
+#tab409:checked ~ .nav-tabs #tabItem409,
+#tab410:checked ~ .nav-tabs #tabItem410,
+#tab411:checked ~ .nav-tabs #tabItem411,
+#tab412:checked ~ .nav-tabs #tabItem412,
+#tab413:checked ~ .nav-tabs #tabItem413,
+#tab414:checked ~ .nav-tabs #tabItem414,
+#tab415:checked ~ .nav-tabs #tabItem415,
+#tab416:checked ~ .nav-tabs #tabItem416,
+#tab417:checked ~ .nav-tabs #tabItem417,
+#tab418:checked ~ .nav-tabs #tabItem418,
+#tab419:checked ~ .nav-tabs #tabItem419,
+#tab420:checked ~ .nav-tabs #tabItem420,
+#tab421:checked ~ .nav-tabs #tabItem421,
+#tab422:checked ~ .nav-tabs #tabItem422,
+#tab423:checked ~ .nav-tabs #tabItem423,
+#tab424:checked ~ .nav-tabs #tabItem424,
+#tab425:checked ~ .nav-tabs #tabItem425,
+#tab426:checked ~ .nav-tabs #tabItem426,
+#tab427:checked ~ .nav-tabs #tabItem427,
+#tab428:checked ~ .nav-tabs #tabItem428,
+#tab429:checked ~ .nav-tabs #tabItem429,
+#tab430:checked ~ .nav-tabs #tabItem430,
+#tab431:checked ~ .nav-tabs #tabItem431,
+#tab432:checked ~ .nav-tabs #tabItem432,
+#tab433:checked ~ .nav-tabs #tabItem433,
+#tab434:checked ~ .nav-tabs #tabItem434,
+#tab435:checked ~ .nav-tabs #tabItem435,
+#tab436:checked ~ .nav-tabs #tabItem436,
+#tab437:checked ~ .nav-tabs #tabItem437,
+#tab438:checked ~ .nav-tabs #tabItem438,
+#tab439:checked ~ .nav-tabs #tabItem439,
+#tab440:checked ~ .nav-tabs #tabItem440,
+#tab441:checked ~ .nav-tabs #tabItem441,
+#tab442:checked ~ .nav-tabs #tabItem442,
+#tab443:checked ~ .nav-tabs #tabItem443,
+#tab444:checked ~ .nav-tabs #tabItem444,
+#tab445:checked ~ .nav-tabs #tabItem445,
+#tab446:checked ~ .nav-tabs #tabItem446,
+#tab447:checked ~ .nav-tabs #tabItem447,
+#tab448:checked ~ .nav-tabs #tabItem448,
+#tab449:checked ~ .nav-tabs #tabItem449,
+#tab450:checked ~ .nav-tabs #tabItem450,
+#tab451:checked ~ .nav-tabs #tabItem451,
+#tab452:checked ~ .nav-tabs #tabItem452,
+#tab453:checked ~ .nav-tabs #tabItem453,
+#tab454:checked ~ .nav-tabs #tabItem454,
+#tab455:checked ~ .nav-tabs #tabItem455,
+#tab456:checked ~ .nav-tabs #tabItem456,
+#tab457:checked ~ .nav-tabs #tabItem457,
+#tab458:checked ~ .nav-tabs #tabItem458,
+#tab459:checked ~ .nav-tabs #tabItem459,
+#tab460:checked ~ .nav-tabs #tabItem460,
+#tab461:checked ~ .nav-tabs #tabItem461,
+#tab462:checked ~ .nav-tabs #tabItem462,
+#tab463:checked ~ .nav-tabs #tabItem463,
+#tab464:checked ~ .nav-tabs #tabItem464,
+#tab465:checked ~ .nav-tabs #tabItem465,
+#tab466:checked ~ .nav-tabs #tabItem466,
+#tab467:checked ~ .nav-tabs #tabItem467,
+#tab468:checked ~ .nav-tabs #tabItem468,
+#tab469:checked ~ .nav-tabs #tabItem469,
+#tab470:checked ~ .nav-tabs #tabItem470,
+#tab471:checked ~ .nav-tabs #tabItem471,
+#tab472:checked ~ .nav-tabs #tabItem472,
+#tab473:checked ~ .nav-tabs #tabItem473,
+#tab474:checked ~ .nav-tabs #tabItem474,
+#tab475:checked ~ .nav-tabs #tabItem475,
+#tab476:checked ~ .nav-tabs #tabItem476,
+#tab477:checked ~ .nav-tabs #tabItem477,
+#tab478:checked ~ .nav-tabs #tabItem478,
+#tab479:checked ~ .nav-tabs #tabItem479,
+#tab480:checked ~ .nav-tabs #tabItem480,
+#tab481:checked ~ .nav-tabs #tabItem481,
+#tab482:checked ~ .nav-tabs #tabItem482,
+#tab483:checked ~ .nav-tabs #tabItem483,
+#tab484:checked ~ .nav-tabs #tabItem484,
+#tab485:checked ~ .nav-tabs #tabItem485,
+#tab486:checked ~ .nav-tabs #tabItem486,
+#tab487:checked ~ .nav-tabs #tabItem487,
+#tab488:checked ~ .nav-tabs #tabItem488,
+#tab489:checked ~ .nav-tabs #tabItem489,
+#tab490:checked ~ .nav-tabs #tabItem490,
+#tab491:checked ~ .nav-tabs #tabItem491,
+#tab492:checked ~ .nav-tabs #tabItem492,
+#tab493:checked ~ .nav-tabs #tabItem493,
+#tab494:checked ~ .nav-tabs #tabItem494,
+#tab495:checked ~ .nav-tabs #tabItem495,
+#tab496:checked ~ .nav-tabs #tabItem496,
+#tab497:checked ~ .nav-tabs #tabItem497,
+#tab498:checked ~ .nav-tabs #tabItem498,
+#tab499:checked ~ .nav-tabs #tabItem499
+ {
+    border-color: black;
+    color: black;
+
+}
+
+#tab1:checked ~ .tab-content #tab1,
+#tab2:checked ~ .tab-content #tab2,
+#tab3:checked ~ .tab-content #tab3,
+#tab4:checked ~ .tab-content #tab4,
+#tab5:checked ~ .tab-content #tab5,
+#tab6:checked ~ .tab-content #tab6,
+#tab7:checked ~ .tab-content #tab7,
+#tab8:checked ~ .tab-content #tab8,
+#tab9:checked ~ .tab-content #tab9,
+#tab10:checked ~ .tab-content #tab10,
+#tab11:checked ~ .tab-content #tab11,
+#tab12:checked ~ .tab-content #tab12,
+#tab13:checked ~ .tab-content #tab13,
+#tab14:checked ~ .tab-content #tab14,
+#tab15:checked ~ .tab-content #tab15,
+#tab16:checked ~ .tab-content #tab16,
+#tab17:checked ~ .tab-content #tab17,
+#tab18:checked ~ .tab-content #tab18,
+#tab19:checked ~ .tab-content #tab19,
+#tab20:checked ~ .tab-content #tab20,
+#tab21:checked ~ .tab-content #tab21,
+#tab22:checked ~ .tab-content #tab22,
+#tab23:checked ~ .tab-content #tab23,
+#tab24:checked ~ .tab-content #tab24,
+#tab25:checked ~ .tab-content #tab25,
+#tab26:checked ~ .tab-content #tab26,
+#tab27:checked ~ .tab-content #tab27,
+#tab28:checked ~ .tab-content #tab28,
+#tab29:checked ~ .tab-content #tab29,
+#tab30:checked ~ .tab-content #tab30,
+#tab31:checked ~ .tab-content #tab31,
+#tab32:checked ~ .tab-content #tab32,
+#tab33:checked ~ .tab-content #tab33,
+#tab34:checked ~ .tab-content #tab34,
+#tab35:checked ~ .tab-content #tab35,
+#tab36:checked ~ .tab-content #tab36,
+#tab37:checked ~ .tab-content #tab37,
+#tab38:checked ~ .tab-content #tab38,
+#tab39:checked ~ .tab-content #tab39,
+#tab40:checked ~ .tab-content #tab40,
+#tab41:checked ~ .tab-content #tab41,
+#tab42:checked ~ .tab-content #tab42,
+#tab43:checked ~ .tab-content #tab43,
+#tab44:checked ~ .tab-content #tab44,
+#tab45:checked ~ .tab-content #tab45,
+#tab46:checked ~ .tab-content #tab46,
+#tab47:checked ~ .tab-content #tab47,
+#tab48:checked ~ .tab-content #tab48,
+#tab49:checked ~ .tab-content #tab49,
+#tab50:checked ~ .tab-content #tab50,
+#tab51:checked ~ .tab-content #tab51,
+#tab52:checked ~ .tab-content #tab52,
+#tab53:checked ~ .tab-content #tab53,
+#tab54:checked ~ .tab-content #tab54,
+#tab55:checked ~ .tab-content #tab55,
+#tab56:checked ~ .tab-content #tab56,
+#tab57:checked ~ .tab-content #tab57,
+#tab58:checked ~ .tab-content #tab58,
+#tab59:checked ~ .tab-content #tab59,
+#tab60:checked ~ .tab-content #tab60,
+#tab61:checked ~ .tab-content #tab61,
+#tab62:checked ~ .tab-content #tab62,
+#tab63:checked ~ .tab-content #tab63,
+#tab64:checked ~ .tab-content #tab64,
+#tab65:checked ~ .tab-content #tab65,
+#tab66:checked ~ .tab-content #tab66,
+#tab67:checked ~ .tab-content #tab67,
+#tab68:checked ~ .tab-content #tab68,
+#tab69:checked ~ .tab-content #tab69,
+#tab70:checked ~ .tab-content #tab70,
+#tab71:checked ~ .tab-content #tab71,
+#tab72:checked ~ .tab-content #tab72,
+#tab73:checked ~ .tab-content #tab73,
+#tab74:checked ~ .tab-content #tab74,
+#tab75:checked ~ .tab-content #tab75,
+#tab76:checked ~ .tab-content #tab76,
+#tab77:checked ~ .tab-content #tab77,
+#tab78:checked ~ .tab-content #tab78,
+#tab79:checked ~ .tab-content #tab79,
+#tab80:checked ~ .tab-content #tab80,
+#tab81:checked ~ .tab-content #tab81,
+#tab82:checked ~ .tab-content #tab82,
+#tab83:checked ~ .tab-content #tab83,
+#tab84:checked ~ .tab-content #tab84,
+#tab85:checked ~ .tab-content #tab85,
+#tab86:checked ~ .tab-content #tab86,
+#tab87:checked ~ .tab-content #tab87,
+#tab88:checked ~ .tab-content #tab88,
+#tab89:checked ~ .tab-content #tab89,
+#tab90:checked ~ .tab-content #tab90,
+#tab91:checked ~ .tab-content #tab91,
+#tab92:checked ~ .tab-content #tab92,
+#tab93:checked ~ .tab-content #tab93,
+#tab94:checked ~ .tab-content #tab94,
+#tab95:checked ~ .tab-content #tab95,
+#tab96:checked ~ .tab-content #tab96,
+#tab97:checked ~ .tab-content #tab97,
+#tab98:checked ~ .tab-content #tab98,
+#tab99:checked ~ .tab-content #tab99,
+#tab100:checked ~ .tab-content #tab100,
+#tab101:checked ~ .tab-content #tab101,
+#tab102:checked ~ .tab-content #tab102,
+#tab103:checked ~ .tab-content #tab103,
+#tab104:checked ~ .tab-content #tab104,
+#tab105:checked ~ .tab-content #tab105,
+#tab106:checked ~ .tab-content #tab106,
+#tab107:checked ~ .tab-content #tab107,
+#tab108:checked ~ .tab-content #tab108,
+#tab109:checked ~ .tab-content #tab109,
+#tab110:checked ~ .tab-content #tab110,
+#tab111:checked ~ .tab-content #tab111,
+#tab112:checked ~ .tab-content #tab112,
+#tab113:checked ~ .tab-content #tab113,
+#tab114:checked ~ .tab-content #tab114,
+#tab115:checked ~ .tab-content #tab115,
+#tab116:checked ~ .tab-content #tab116,
+#tab117:checked ~ .tab-content #tab117,
+#tab118:checked ~ .tab-content #tab118,
+#tab119:checked ~ .tab-content #tab119,
+#tab120:checked ~ .tab-content #tab120,
+#tab121:checked ~ .tab-content #tab121,
+#tab122:checked ~ .tab-content #tab122,
+#tab123:checked ~ .tab-content #tab123,
+#tab124:checked ~ .tab-content #tab124,
+#tab125:checked ~ .tab-content #tab125,
+#tab126:checked ~ .tab-content #tab126,
+#tab127:checked ~ .tab-content #tab127,
+#tab128:checked ~ .tab-content #tab128,
+#tab129:checked ~ .tab-content #tab129,
+#tab130:checked ~ .tab-content #tab130,
+#tab131:checked ~ .tab-content #tab131,
+#tab132:checked ~ .tab-content #tab132,
+#tab133:checked ~ .tab-content #tab133,
+#tab134:checked ~ .tab-content #tab134,
+#tab135:checked ~ .tab-content #tab135,
+#tab136:checked ~ .tab-content #tab136,
+#tab137:checked ~ .tab-content #tab137,
+#tab138:checked ~ .tab-content #tab138,
+#tab139:checked ~ .tab-content #tab139,
+#tab140:checked ~ .tab-content #tab140,
+#tab141:checked ~ .tab-content #tab141,
+#tab142:checked ~ .tab-content #tab142,
+#tab143:checked ~ .tab-content #tab143,
+#tab144:checked ~ .tab-content #tab144,
+#tab145:checked ~ .tab-content #tab145,
+#tab146:checked ~ .tab-content #tab146,
+#tab147:checked ~ .tab-content #tab147,
+#tab148:checked ~ .tab-content #tab148,
+#tab149:checked ~ .tab-content #tab149,
+#tab150:checked ~ .tab-content #tab150,
+#tab151:checked ~ .tab-content #tab151,
+#tab152:checked ~ .tab-content #tab152,
+#tab153:checked ~ .tab-content #tab153,
+#tab154:checked ~ .tab-content #tab154,
+#tab155:checked ~ .tab-content #tab155,
+#tab156:checked ~ .tab-content #tab156,
+#tab157:checked ~ .tab-content #tab157,
+#tab158:checked ~ .tab-content #tab158,
+#tab159:checked ~ .tab-content #tab159,
+#tab160:checked ~ .tab-content #tab160,
+#tab161:checked ~ .tab-content #tab161,
+#tab162:checked ~ .tab-content #tab162,
+#tab163:checked ~ .tab-content #tab163,
+#tab164:checked ~ .tab-content #tab164,
+#tab165:checked ~ .tab-content #tab165,
+#tab166:checked ~ .tab-content #tab166,
+#tab167:checked ~ .tab-content #tab167,
+#tab168:checked ~ .tab-content #tab168,
+#tab169:checked ~ .tab-content #tab169,
+#tab170:checked ~ .tab-content #tab170,
+#tab171:checked ~ .tab-content #tab171,
+#tab172:checked ~ .tab-content #tab172,
+#tab173:checked ~ .tab-content #tab173,
+#tab174:checked ~ .tab-content #tab174,
+#tab175:checked ~ .tab-content #tab175,
+#tab176:checked ~ .tab-content #tab176,
+#tab177:checked ~ .tab-content #tab177,
+#tab178:checked ~ .tab-content #tab178,
+#tab179:checked ~ .tab-content #tab179,
+#tab180:checked ~ .tab-content #tab180,
+#tab181:checked ~ .tab-content #tab181,
+#tab182:checked ~ .tab-content #tab182,
+#tab183:checked ~ .tab-content #tab183,
+#tab184:checked ~ .tab-content #tab184,
+#tab185:checked ~ .tab-content #tab185,
+#tab186:checked ~ .tab-content #tab186,
+#tab187:checked ~ .tab-content #tab187,
+#tab188:checked ~ .tab-content #tab188,
+#tab189:checked ~ .tab-content #tab189,
+#tab190:checked ~ .tab-content #tab190,
+#tab191:checked ~ .tab-content #tab191,
+#tab192:checked ~ .tab-content #tab192,
+#tab193:checked ~ .tab-content #tab193,
+#tab194:checked ~ .tab-content #tab194,
+#tab195:checked ~ .tab-content #tab195,
+#tab196:checked ~ .tab-content #tab196,
+#tab197:checked ~ .tab-content #tab197,
+#tab198:checked ~ .tab-content #tab198,
+#tab199:checked ~ .tab-content #tab199,
+#tab200:checked ~ .tab-content #tab200,
+#tab201:checked ~ .tab-content #tab201,
+#tab202:checked ~ .tab-content #tab202,
+#tab203:checked ~ .tab-content #tab203,
+#tab204:checked ~ .tab-content #tab204,
+#tab205:checked ~ .tab-content #tab205,
+#tab206:checked ~ .tab-content #tab206,
+#tab207:checked ~ .tab-content #tab207,
+#tab208:checked ~ .tab-content #tab208,
+#tab209:checked ~ .tab-content #tab209,
+#tab210:checked ~ .tab-content #tab210,
+#tab211:checked ~ .tab-content #tab211,
+#tab212:checked ~ .tab-content #tab212,
+#tab213:checked ~ .tab-content #tab213,
+#tab214:checked ~ .tab-content #tab214,
+#tab215:checked ~ .tab-content #tab215,
+#tab216:checked ~ .tab-content #tab216,
+#tab217:checked ~ .tab-content #tab217,
+#tab218:checked ~ .tab-content #tab218,
+#tab219:checked ~ .tab-content #tab219,
+#tab220:checked ~ .tab-content #tab220,
+#tab221:checked ~ .tab-content #tab221,
+#tab222:checked ~ .tab-content #tab222,
+#tab223:checked ~ .tab-content #tab223,
+#tab224:checked ~ .tab-content #tab224,
+#tab225:checked ~ .tab-content #tab225,
+#tab226:checked ~ .tab-content #tab226,
+#tab227:checked ~ .tab-content #tab227,
+#tab228:checked ~ .tab-content #tab228,
+#tab229:checked ~ .tab-content #tab229,
+#tab230:checked ~ .tab-content #tab230,
+#tab231:checked ~ .tab-content #tab231,
+#tab232:checked ~ .tab-content #tab232,
+#tab233:checked ~ .tab-content #tab233,
+#tab234:checked ~ .tab-content #tab234,
+#tab235:checked ~ .tab-content #tab235,
+#tab236:checked ~ .tab-content #tab236,
+#tab237:checked ~ .tab-content #tab237,
+#tab238:checked ~ .tab-content #tab238,
+#tab239:checked ~ .tab-content #tab239,
+#tab240:checked ~ .tab-content #tab240,
+#tab241:checked ~ .tab-content #tab241,
+#tab242:checked ~ .tab-content #tab242,
+#tab243:checked ~ .tab-content #tab243,
+#tab244:checked ~ .tab-content #tab244,
+#tab245:checked ~ .tab-content #tab245,
+#tab246:checked ~ .tab-content #tab246,
+#tab247:checked ~ .tab-content #tab247,
+#tab248:checked ~ .tab-content #tab248,
+#tab249:checked ~ .tab-content #tab249,
+#tab250:checked ~ .tab-content #tab250,
+#tab251:checked ~ .tab-content #tab251,
+#tab252:checked ~ .tab-content #tab252,
+#tab253:checked ~ .tab-content #tab253,
+#tab254:checked ~ .tab-content #tab254,
+#tab255:checked ~ .tab-content #tab255,
+#tab256:checked ~ .tab-content #tab256,
+#tab257:checked ~ .tab-content #tab257,
+#tab258:checked ~ .tab-content #tab258,
+#tab259:checked ~ .tab-content #tab259,
+#tab260:checked ~ .tab-content #tab260,
+#tab261:checked ~ .tab-content #tab261,
+#tab262:checked ~ .tab-content #tab262,
+#tab263:checked ~ .tab-content #tab263,
+#tab264:checked ~ .tab-content #tab264,
+#tab265:checked ~ .tab-content #tab265,
+#tab266:checked ~ .tab-content #tab266,
+#tab267:checked ~ .tab-content #tab267,
+#tab268:checked ~ .tab-content #tab268,
+#tab269:checked ~ .tab-content #tab269,
+#tab270:checked ~ .tab-content #tab270,
+#tab271:checked ~ .tab-content #tab271,
+#tab272:checked ~ .tab-content #tab272,
+#tab273:checked ~ .tab-content #tab273,
+#tab274:checked ~ .tab-content #tab274,
+#tab275:checked ~ .tab-content #tab275,
+#tab276:checked ~ .tab-content #tab276,
+#tab277:checked ~ .tab-content #tab277,
+#tab278:checked ~ .tab-content #tab278,
+#tab279:checked ~ .tab-content #tab279,
+#tab280:checked ~ .tab-content #tab280,
+#tab281:checked ~ .tab-content #tab281,
+#tab282:checked ~ .tab-content #tab282,
+#tab283:checked ~ .tab-content #tab283,
+#tab284:checked ~ .tab-content #tab284,
+#tab285:checked ~ .tab-content #tab285,
+#tab286:checked ~ .tab-content #tab286,
+#tab287:checked ~ .tab-content #tab287,
+#tab288:checked ~ .tab-content #tab288,
+#tab289:checked ~ .tab-content #tab289,
+#tab290:checked ~ .tab-content #tab290,
+#tab291:checked ~ .tab-content #tab291,
+#tab292:checked ~ .tab-content #tab292,
+#tab293:checked ~ .tab-content #tab293,
+#tab294:checked ~ .tab-content #tab294,
+#tab295:checked ~ .tab-content #tab295,
+#tab296:checked ~ .tab-content #tab296,
+#tab297:checked ~ .tab-content #tab297,
+#tab298:checked ~ .tab-content #tab298,
+#tab299:checked ~ .tab-content #tab299,
+#tab300:checked ~ .tab-content #tab300,
+#tab301:checked ~ .tab-content #tab301,
+#tab302:checked ~ .tab-content #tab302,
+#tab303:checked ~ .tab-content #tab303,
+#tab304:checked ~ .tab-content #tab304,
+#tab305:checked ~ .tab-content #tab305,
+#tab306:checked ~ .tab-content #tab306,
+#tab307:checked ~ .tab-content #tab307,
+#tab308:checked ~ .tab-content #tab308,
+#tab309:checked ~ .tab-content #tab309,
+#tab310:checked ~ .tab-content #tab310,
+#tab311:checked ~ .tab-content #tab311,
+#tab312:checked ~ .tab-content #tab312,
+#tab313:checked ~ .tab-content #tab313,
+#tab314:checked ~ .tab-content #tab314,
+#tab315:checked ~ .tab-content #tab315,
+#tab316:checked ~ .tab-content #tab316,
+#tab317:checked ~ .tab-content #tab317,
+#tab318:checked ~ .tab-content #tab318,
+#tab319:checked ~ .tab-content #tab319,
+#tab320:checked ~ .tab-content #tab320,
+#tab321:checked ~ .tab-content #tab321,
+#tab322:checked ~ .tab-content #tab322,
+#tab323:checked ~ .tab-content #tab323,
+#tab324:checked ~ .tab-content #tab324,
+#tab325:checked ~ .tab-content #tab325,
+#tab326:checked ~ .tab-content #tab326,
+#tab327:checked ~ .tab-content #tab327,
+#tab328:checked ~ .tab-content #tab328,
+#tab329:checked ~ .tab-content #tab329,
+#tab330:checked ~ .tab-content #tab330,
+#tab331:checked ~ .tab-content #tab331,
+#tab332:checked ~ .tab-content #tab332,
+#tab333:checked ~ .tab-content #tab333,
+#tab334:checked ~ .tab-content #tab334,
+#tab335:checked ~ .tab-content #tab335,
+#tab336:checked ~ .tab-content #tab336,
+#tab337:checked ~ .tab-content #tab337,
+#tab338:checked ~ .tab-content #tab338,
+#tab339:checked ~ .tab-content #tab339,
+#tab340:checked ~ .tab-content #tab340,
+#tab341:checked ~ .tab-content #tab341,
+#tab342:checked ~ .tab-content #tab342,
+#tab343:checked ~ .tab-content #tab343,
+#tab344:checked ~ .tab-content #tab344,
+#tab345:checked ~ .tab-content #tab345,
+#tab346:checked ~ .tab-content #tab346,
+#tab347:checked ~ .tab-content #tab347,
+#tab348:checked ~ .tab-content #tab348,
+#tab349:checked ~ .tab-content #tab349,
+#tab350:checked ~ .tab-content #tab350,
+#tab351:checked ~ .tab-content #tab351,
+#tab352:checked ~ .tab-content #tab352,
+#tab353:checked ~ .tab-content #tab353,
+#tab354:checked ~ .tab-content #tab354,
+#tab355:checked ~ .tab-content #tab355,
+#tab356:checked ~ .tab-content #tab356,
+#tab357:checked ~ .tab-content #tab357,
+#tab358:checked ~ .tab-content #tab358,
+#tab359:checked ~ .tab-content #tab359,
+#tab360:checked ~ .tab-content #tab360,
+#tab361:checked ~ .tab-content #tab361,
+#tab362:checked ~ .tab-content #tab362,
+#tab363:checked ~ .tab-content #tab363,
+#tab364:checked ~ .tab-content #tab364,
+#tab365:checked ~ .tab-content #tab365,
+#tab366:checked ~ .tab-content #tab366,
+#tab367:checked ~ .tab-content #tab367,
+#tab368:checked ~ .tab-content #tab368,
+#tab369:checked ~ .tab-content #tab369,
+#tab370:checked ~ .tab-content #tab370,
+#tab371:checked ~ .tab-content #tab371,
+#tab372:checked ~ .tab-content #tab372,
+#tab373:checked ~ .tab-content #tab373,
+#tab374:checked ~ .tab-content #tab374,
+#tab375:checked ~ .tab-content #tab375,
+#tab376:checked ~ .tab-content #tab376,
+#tab377:checked ~ .tab-content #tab377,
+#tab378:checked ~ .tab-content #tab378,
+#tab379:checked ~ .tab-content #tab379,
+#tab380:checked ~ .tab-content #tab380,
+#tab381:checked ~ .tab-content #tab381,
+#tab382:checked ~ .tab-content #tab382,
+#tab383:checked ~ .tab-content #tab383,
+#tab384:checked ~ .tab-content #tab384,
+#tab385:checked ~ .tab-content #tab385,
+#tab386:checked ~ .tab-content #tab386,
+#tab387:checked ~ .tab-content #tab387,
+#tab388:checked ~ .tab-content #tab388,
+#tab389:checked ~ .tab-content #tab389,
+#tab390:checked ~ .tab-content #tab390,
+#tab391:checked ~ .tab-content #tab391,
+#tab392:checked ~ .tab-content #tab392,
+#tab393:checked ~ .tab-content #tab393,
+#tab394:checked ~ .tab-content #tab394,
+#tab395:checked ~ .tab-content #tab395,
+#tab396:checked ~ .tab-content #tab396,
+#tab397:checked ~ .tab-content #tab397,
+#tab398:checked ~ .tab-content #tab398,
+#tab399:checked ~ .tab-content #tab399,
+#tab400:checked ~ .tab-content #tab400,
+#tab401:checked ~ .tab-content #tab401,
+#tab402:checked ~ .tab-content #tab402,
+#tab403:checked ~ .tab-content #tab403,
+#tab404:checked ~ .tab-content #tab404,
+#tab405:checked ~ .tab-content #tab405,
+#tab406:checked ~ .tab-content #tab406,
+#tab407:checked ~ .tab-content #tab407,
+#tab408:checked ~ .tab-content #tab408,
+#tab409:checked ~ .tab-content #tab409,
+#tab410:checked ~ .tab-content #tab410,
+#tab411:checked ~ .tab-content #tab411,
+#tab412:checked ~ .tab-content #tab412,
+#tab413:checked ~ .tab-content #tab413,
+#tab414:checked ~ .tab-content #tab414,
+#tab415:checked ~ .tab-content #tab415,
+#tab416:checked ~ .tab-content #tab416,
+#tab417:checked ~ .tab-content #tab417,
+#tab418:checked ~ .tab-content #tab418,
+#tab419:checked ~ .tab-content #tab419,
+#tab420:checked ~ .tab-content #tab420,
+#tab421:checked ~ .tab-content #tab421,
+#tab422:checked ~ .tab-content #tab422,
+#tab423:checked ~ .tab-content #tab423,
+#tab424:checked ~ .tab-content #tab424,
+#tab425:checked ~ .tab-content #tab425,
+#tab426:checked ~ .tab-content #tab426,
+#tab427:checked ~ .tab-content #tab427,
+#tab428:checked ~ .tab-content #tab428,
+#tab429:checked ~ .tab-content #tab429,
+#tab430:checked ~ .tab-content #tab430,
+#tab431:checked ~ .tab-content #tab431,
+#tab432:checked ~ .tab-content #tab432,
+#tab433:checked ~ .tab-content #tab433,
+#tab434:checked ~ .tab-content #tab434,
+#tab435:checked ~ .tab-content #tab435,
+#tab436:checked ~ .tab-content #tab436,
+#tab437:checked ~ .tab-content #tab437,
+#tab438:checked ~ .tab-content #tab438,
+#tab439:checked ~ .tab-content #tab439,
+#tab440:checked ~ .tab-content #tab440,
+#tab441:checked ~ .tab-content #tab441,
+#tab442:checked ~ .tab-content #tab442,
+#tab443:checked ~ .tab-content #tab443,
+#tab444:checked ~ .tab-content #tab444,
+#tab445:checked ~ .tab-content #tab445,
+#tab446:checked ~ .tab-content #tab446,
+#tab447:checked ~ .tab-content #tab447,
+#tab448:checked ~ .tab-content #tab448,
+#tab449:checked ~ .tab-content #tab449,
+#tab450:checked ~ .tab-content #tab450,
+#tab451:checked ~ .tab-content #tab451,
+#tab452:checked ~ .tab-content #tab452,
+#tab453:checked ~ .tab-content #tab453,
+#tab454:checked ~ .tab-content #tab454,
+#tab455:checked ~ .tab-content #tab455,
+#tab456:checked ~ .tab-content #tab456,
+#tab457:checked ~ .tab-content #tab457,
+#tab458:checked ~ .tab-content #tab458,
+#tab459:checked ~ .tab-content #tab459,
+#tab460:checked ~ .tab-content #tab460,
+#tab461:checked ~ .tab-content #tab461,
+#tab462:checked ~ .tab-content #tab462,
+#tab463:checked ~ .tab-content #tab463,
+#tab464:checked ~ .tab-content #tab464,
+#tab465:checked ~ .tab-content #tab465,
+#tab466:checked ~ .tab-content #tab466,
+#tab467:checked ~ .tab-content #tab467,
+#tab468:checked ~ .tab-content #tab468,
+#tab469:checked ~ .tab-content #tab469,
+#tab470:checked ~ .tab-content #tab470,
+#tab471:checked ~ .tab-content #tab471,
+#tab472:checked ~ .tab-content #tab472,
+#tab473:checked ~ .tab-content #tab473,
+#tab474:checked ~ .tab-content #tab474,
+#tab475:checked ~ .tab-content #tab475,
+#tab476:checked ~ .tab-content #tab476,
+#tab477:checked ~ .tab-content #tab477,
+#tab478:checked ~ .tab-content #tab478,
+#tab479:checked ~ .tab-content #tab479,
+#tab480:checked ~ .tab-content #tab480,
+#tab481:checked ~ .tab-content #tab481,
+#tab482:checked ~ .tab-content #tab482,
+#tab483:checked ~ .tab-content #tab483,
+#tab484:checked ~ .tab-content #tab484,
+#tab485:checked ~ .tab-content #tab485,
+#tab486:checked ~ .tab-content #tab486,
+#tab487:checked ~ .tab-content #tab487,
+#tab488:checked ~ .tab-content #tab488,
+#tab489:checked ~ .tab-content #tab489,
+#tab490:checked ~ .tab-content #tab490,
+#tab491:checked ~ .tab-content #tab491,
+#tab492:checked ~ .tab-content #tab492,
+#tab493:checked ~ .tab-content #tab493,
+#tab494:checked ~ .tab-content #tab494,
+#tab495:checked ~ .tab-content #tab495,
+#tab496:checked ~ .tab-content #tab496,
+#tab497:checked ~ .tab-content #tab497,
+#tab498:checked ~ .tab-content #tab498,
+#tab499:checked ~ .tab-content #tab499
+ {
+  display: block;
+}
+
+@media (max-width: 45em) {
+  .tabs .tab,
+  .tabs label {
+    order: initial;
+  }
+  .tabs label {
+    width: 100%;
+    margin-right: 0;
+  }
+}
+
+.tabs {
+  line-height: 25px;
+  text-align: left;
+  padding: 0px;
+  font-size: 15px;
+}
+
+table {
+    border-style:hidden;
+}
+
+td, th {
+    border-width: 1px 1px;
+}
+
+.other-declaration-button {
+    cursor: pointer;
+    border:0;
+    font-size:14px;
+    background-color:transparent;
+    padding:0;
+    text-align:left;
+    width:100%;
+}
+
+/*ul.preview-availability-list li {*/
+/*    display:inline;*/
+/*}*/
+/**/
+/*ul.preview-availability-list li + li::before {*/
+/*    content: "";*/
+/*    width:1px;*/
+/*    height:20px;*/
+/*    background:black;*/
+/*    margin-left:12px;*/
+/*    margin-right:12px;*/
+/*    display:inline-block;*/
+/*    margin-bottom:-5px;*/
+/*}*/
+
+</style><meta charset='utf-8' /><meta id='dash_forced_page_platform' data-platform='dashtoc2'><meta name='viewport' content='width=device-width, initial-scale=1.0' /></head><body class='dash_xcode12'>
+<div id='app'><div><main role='main' id='main' class='main' tabindex='0'>
+
+<nav id='localnav' class='localnav' role='navigation'><div class='breadcrumb'>
+<ul class='localnav-menu-items' aria-label='Breadcrumb'>
+<li class='localnav-menu-item more'>
+<a href='/Dash/dash-apple-api/load?request_key=lc/documentation/corefoundation' class='localnav-menu-link'>Core Foundation</a>
+</li>
+<li class='localnav-menu-item'><span class='localnav-menu-link current'>CGFloat</span></li>
+</ul>
+</div></nav>
+<h1 class='pagetitle'>
+<span class='eyebrow'>Type Alias</span>
+<span class='pagetitle-name'>CGFloat</span>
+</h1>
+<div class='section section-content row'>
+<div class='topicsummary column large-3 medium-3 small-12 large-push-9 medium-push-9 small-push-0'>
+<div class='topicsummary-section languages'><p class='topicsummary-section-label'>Language</p><ul class='topicsummary-section-list'>
+<li class='topicsummary-section-item languages-list-item current-language'><span aria-label='Objective-C: Current language' aria-disabled='true' data-language='occ'>Objective-C</span></li>
+</ul></div>
+<div class='topicsummary-section platforms'><p class='topicsummary-section-label'>SDKs</p>
+<ul class='topicsummary-section-list '><li class='topicsummary-section-item' title='Available in iOS'><span>iOS</span></li><li class='topicsummary-section-item' title='Available in iPadOS'><span>iPadOS</span></li><li class='topicsummary-section-item' title='Available in Mac Catalyst'><span>Mac Catalyst</span></li><li class='topicsummary-section-item' title='Available in macOS'><span>macOS</span></li><li class='topicsummary-section-item' title='Available in tvOS'><span>tvOS</span></li><li class='topicsummary-section-item' title='Available in visionOS'><span>visionOS</span></li><li class='topicsummary-section-item' title='Available in watchOS'><span>watchOS</span></li></ul>
+</div>
+<div class='topicsummary-section platforms'><p class='topicsummary-section-label'>Framework</p><ul class='topicsummary-section-list'>
+<li class='topicsummary-section-item'><span>Core Foundation</span></li>
+</ul></div>
+</div>
+<div class='primarycontent column large-9 medium-9 small-12 large-pull-3 medium-pull-3 small-pull-0'>
+<div class='topic-abstract'><div class='abstract formatted-content'>
+<p><span class='text'>The basic type for all floating-point values.</span></p>
+</div></div>
+<section id='declarations' class='section'><h2>Declaration</h2><div class='declaration code-listing'><pre class='code-source' data-language='occ'><code><span class='syntax-keyword'>typedef</span><span class='text'> </span><span class='syntax-type'>double</span><span class='text'> </span><span class='syntax-identifier'>CGFloat</span><span class='text'>;</span></code></pre></div></section>
+</div>
+</div>
+</main></div></div>
+<script type="text/javascript">/* PrismJS 1.29.0
+https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javascript+bash+c+cpp+http+hsts+json+markdown+objectivec+python+swift */
+var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScope&&self instanceof WorkerGlobalScope?self:{},Prism=function(e){var n=/(?:^|\s)lang(?:uage)?-([\w-]+)(?=\s|$)/i,t=0,r={},a={manual:e.Prism&&e.Prism.manual,disableWorkerMessageHandler:e.Prism&&e.Prism.disableWorkerMessageHandler,util:{encode:function e(n){return n instanceof i?new i(n.type,e(n.content),n.alias):Array.isArray(n)?n.map(e):n.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\u00a0/g," ")},type:function(e){return Object.prototype.toString.call(e).slice(8,-1)},objId:function(e){return e.__id||Object.defineProperty(e,"__id",{value:++t}),e.__id},clone:function e(n,t){var r,i;switch(t=t||{},a.util.type(n)){case"Object":if(i=a.util.objId(n),t[i])return t[i];for(var l in r={},t[i]=r,n)n.hasOwnProperty(l)&&(r[l]=e(n[l],t));return r;case"Array":return i=a.util.objId(n),t[i]?t[i]:(r=[],t[i]=r,n.forEach((function(n,a){r[a]=e(n,t)})),r);default:return n}},getLanguage:function(e){for(;e;){var t=n.exec(e.className);if(t)return t[1].toLowerCase();e=e.parentElement}return"none"},setLanguage:function(e,t){e.className=e.className.replace(RegExp(n,"gi"),""),e.classList.add("language-"+t)},currentScript:function(){if("undefined"==typeof document)return null;if("currentScript"in document)return document.currentScript;try{throw new Error}catch(r){var e=(/at [^(\r\n]*\((.*):[^:]+:[^:]+\)$/i.exec(r.stack)||[])[1];if(e){var n=document.getElementsByTagName("script");for(var t in n)if(n[t].src==e)return n[t]}return null}},isActive:function(e,n,t){for(var r="no-"+n;e;){var a=e.classList;if(a.contains(n))return!0;if(a.contains(r))return!1;e=e.parentElement}return!!t}},languages:{plain:r,plaintext:r,text:r,txt:r,extend:function(e,n){var t=a.util.clone(a.languages[e]);for(var r in n)t[r]=n[r];return t},insertBefore:function(e,n,t,r){var i=(r=r||a.languages)[e],l={};for(var o in i)if(i.hasOwnProperty(o)){if(o==n)for(var s in t)t.hasOwnProperty(s)&&(l[s]=t[s]);t.hasOwnProperty(o)||(l[o]=i[o])}var u=r[e];return r[e]=l,a.languages.DFS(a.languages,(function(n,t){t===u&&n!=e&&(this[n]=l)})),l},DFS:function e(n,t,r,i){i=i||{};var l=a.util.objId;for(var o in n)if(n.hasOwnProperty(o)){t.call(n,o,n[o],r||o);var s=n[o],u=a.util.type(s);"Object"!==u||i[l(s)]?"Array"!==u||i[l(s)]||(i[l(s)]=!0,e(s,t,o,i)):(i[l(s)]=!0,e(s,t,null,i))}}},plugins:{},highlightAll:function(e,n){a.highlightAllUnder(document,e,n)},highlightAllUnder:function(e,n,t){var r={callback:t,container:e,selector:'code[class*="language-"], [class*="language-"] code, code[class*="lang-"], [class*="lang-"] code'};a.hooks.run("before-highlightall",r),r.elements=Array.prototype.slice.apply(r.container.querySelectorAll(r.selector)),a.hooks.run("before-all-elements-highlight",r);for(var i,l=0;i=r.elements[l++];)a.highlightElement(i,!0===n,r.callback)},highlightElement:function(n,t,r){var i=a.util.getLanguage(n),l=a.languages[i];a.util.setLanguage(n,i);var o=n.parentElement;o&&"pre"===o.nodeName.toLowerCase()&&a.util.setLanguage(o,i);var s={element:n,language:i,grammar:l,code:n.textContent};function u(e){s.highlightedCode=e,a.hooks.run("before-insert",s),s.element.innerHTML=s.highlightedCode,a.hooks.run("after-highlight",s),a.hooks.run("complete",s),r&&r.call(s.element)}if(a.hooks.run("before-sanity-check",s),(o=s.element.parentElement)&&"pre"===o.nodeName.toLowerCase()&&!o.hasAttribute("tabindex")&&o.setAttribute("tabindex","0"),!s.code)return a.hooks.run("complete",s),void(r&&r.call(s.element));if(a.hooks.run("before-highlight",s),s.grammar)if(t&&e.Worker){var c=new Worker(a.filename);c.onmessage=function(e){u(e.data)},c.postMessage(JSON.stringify({language:s.language,code:s.code,immediateClose:!0}))}else u(a.highlight(s.code,s.grammar,s.language));else u(a.util.encode(s.code))},highlight:function(e,n,t){var r={code:e,grammar:n,language:t};if(a.hooks.run("before-tokenize",r),!r.grammar)throw new Error('The language "'+r.language+'" has no grammar.');return r.tokens=a.tokenize(r.code,r.grammar),a.hooks.run("after-tokenize",r),i.stringify(a.util.encode(r.tokens),r.language)},tokenize:function(e,n){var t=n.rest;if(t){for(var r in t)n[r]=t[r];delete n.rest}var a=new s;return u(a,a.head,e),o(e,a,n,a.head,0),function(e){for(var n=[],t=e.head.next;t!==e.tail;)n.push(t.value),t=t.next;return n}(a)},hooks:{all:{},add:function(e,n){var t=a.hooks.all;t[e]=t[e]||[],t[e].push(n)},run:function(e,n){var t=a.hooks.all[e];if(t&&t.length)for(var r,i=0;r=t[i++];)r(n)}},Token:i};function i(e,n,t,r){this.type=e,this.content=n,this.alias=t,this.length=0|(r||"").length}function l(e,n,t,r){e.lastIndex=n;var a=e.exec(t);if(a&&r&&a[1]){var i=a[1].length;a.index+=i,a[0]=a[0].slice(i)}return a}function o(e,n,t,r,s,g){for(var f in t)if(t.hasOwnProperty(f)&&t[f]){var h=t[f];h=Array.isArray(h)?h:[h];for(var d=0;d<h.length;++d){if(g&&g.cause==f+","+d)return;var v=h[d],p=v.inside,m=!!v.lookbehind,y=!!v.greedy,k=v.alias;if(y&&!v.pattern.global){var x=v.pattern.toString().match(/[imsuy]*$/)[0];v.pattern=RegExp(v.pattern.source,x+"g")}for(var b=v.pattern||v,w=r.next,A=s;w!==n.tail&&!(g&&A>=g.reach);A+=w.value.length,w=w.next){var E=w.value;if(n.length>e.length)return;if(!(E instanceof i)){var P,L=1;if(y){if(!(P=l(b,A,e,m))||P.index>=e.length)break;var S=P.index,O=P.index+P[0].length,j=A;for(j+=w.value.length;S>=j;)j+=(w=w.next).value.length;if(A=j-=w.value.length,w.value instanceof i)continue;for(var C=w;C!==n.tail&&(j<O||"string"==typeof C.value);C=C.next)L++,j+=C.value.length;L--,E=e.slice(A,j),P.index-=A}else if(!(P=l(b,0,E,m)))continue;S=P.index;var N=P[0],_=E.slice(0,S),M=E.slice(S+N.length),W=A+E.length;g&&W>g.reach&&(g.reach=W);var z=w.prev;if(_&&(z=u(n,z,_),A+=_.length),c(n,z,L),w=u(n,z,new i(f,p?a.tokenize(N,p):N,k,N)),M&&u(n,w,M),L>1){var I={cause:f+","+d,reach:W};o(e,n,t,w.prev,A,I),g&&I.reach>g.reach&&(g.reach=I.reach)}}}}}}function s(){var e={value:null,prev:null,next:null},n={value:null,prev:e,next:null};e.next=n,this.head=e,this.tail=n,this.length=0}function u(e,n,t){var r=n.next,a={value:t,prev:n,next:r};return n.next=a,r.prev=a,e.length++,a}function c(e,n,t){for(var r=n.next,a=0;a<t&&r!==e.tail;a++)r=r.next;n.next=r,r.prev=n,e.length-=a}if(e.Prism=a,i.stringify=function e(n,t){if("string"==typeof n)return n;if(Array.isArray(n)){var r="";return n.forEach((function(n){r+=e(n,t)})),r}var i={type:n.type,content:e(n.content,t),tag:"span",classes:["token",n.type],attributes:{},language:t},l=n.alias;l&&(Array.isArray(l)?Array.prototype.push.apply(i.classes,l):i.classes.push(l)),a.hooks.run("wrap",i);var o="";for(var s in i.attributes)o+=" "+s+'="'+(i.attributes[s]||"").replace(/"/g,"&quot;")+'"';return"<"+i.tag+' class="'+i.classes.join(" ")+'"'+o+">"+i.content+"</"+i.tag+">"},!e.document)return e.addEventListener?(a.disableWorkerMessageHandler||e.addEventListener("message",(function(n){var t=JSON.parse(n.data),r=t.language,i=t.code,l=t.immediateClose;e.postMessage(a.highlight(i,a.languages[r],r)),l&&e.close()}),!1),a):a;var g=a.util.currentScript();function f(){a.manual||a.highlightAll()}if(g&&(a.filename=g.src,g.hasAttribute("data-manual")&&(a.manual=!0)),!a.manual){var h=document.readyState;"loading"===h||"interactive"===h&&g&&g.defer?document.addEventListener("DOMContentLoaded",f):window.requestAnimationFrame?window.requestAnimationFrame(f):window.setTimeout(f,16)}return a}(_self);"undefined"!=typeof module&&module.exports&&(module.exports=Prism),"undefined"!=typeof global&&(global.Prism=Prism);
+Prism.languages.markup={comment:{pattern:/<!--(?:(?!<!--)[\s\S])*?-->/,greedy:!0},prolog:{pattern:/<\?[\s\S]+?\?>/,greedy:!0},doctype:{pattern:/<!DOCTYPE(?:[^>"'[\]]|"[^"]*"|'[^']*')+(?:\[(?:[^<"'\]]|"[^"]*"|'[^']*'|<(?!!--)|<!--(?:[^-]|-(?!->))*-->)*\]\s*)?>/i,greedy:!0,inside:{"internal-subset":{pattern:/(^[^\[]*\[)[\s\S]+(?=\]>$)/,lookbehind:!0,greedy:!0,inside:null},string:{pattern:/"[^"]*"|'[^']*'/,greedy:!0},punctuation:/^<!|>$|[[\]]/,"doctype-tag":/^DOCTYPE/i,name:/[^\s<>'"]+/}},cdata:{pattern:/<!\[CDATA\[[\s\S]*?\]\]>/i,greedy:!0},tag:{pattern:/<\/?(?!\d)[^\s>\/=$<%]+(?:\s(?:\s*[^\s>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s'">=]+(?=[\s>]))|(?=[\s/>])))+)?\s*\/?>/,greedy:!0,inside:{tag:{pattern:/^<\/?[^\s>\/]+/,inside:{punctuation:/^<\/?/,namespace:/^[^\s>\/:]+:/}},"special-attr":[],"attr-value":{pattern:/=\s*(?:"[^"]*"|'[^']*'|[^\s'">=]+)/,inside:{punctuation:[{pattern:/^=/,alias:"attr-equals"},{pattern:/^(\s*)["']|["']$/,lookbehind:!0}]}},punctuation:/\/?>/,"attr-name":{pattern:/[^\s>\/]+/,inside:{namespace:/^[^\s>\/:]+:/}}}},entity:[{pattern:/&[\da-z]{1,8};/i,alias:"named-entity"},/&#x?[\da-f]{1,8};/i]},Prism.languages.markup.tag.inside["attr-value"].inside.entity=Prism.languages.markup.entity,Prism.languages.markup.doctype.inside["internal-subset"].inside=Prism.languages.markup,Prism.hooks.add("wrap",(function(a){"entity"===a.type&&(a.attributes.title=a.content.replace(/&amp;/,"&"))})),Object.defineProperty(Prism.languages.markup.tag,"addInlined",{value:function(a,e){var s={};s["language-"+e]={pattern:/(^<!\[CDATA\[)[\s\S]+?(?=\]\]>$)/i,lookbehind:!0,inside:Prism.languages[e]},s.cdata=/^<!\[CDATA\[|\]\]>$/i;var t={"included-cdata":{pattern:/<!\[CDATA\[[\s\S]*?\]\]>/i,inside:s}};t["language-"+e]={pattern:/[\s\S]+/,inside:Prism.languages[e]};var n={};n[a]={pattern:RegExp("(<__[^>]*>)(?:<!\\[CDATA\\[(?:[^\\]]|\\](?!\\]>))*\\]\\]>|(?!<!\\[CDATA\\[)[^])*?(?=</__>)".replace(/__/g,(function(){return a})),"i"),lookbehind:!0,greedy:!0,inside:t},Prism.languages.insertBefore("markup","cdata",n)}}),Object.defineProperty(Prism.languages.markup.tag,"addAttribute",{value:function(a,e){Prism.languages.markup.tag.inside["special-attr"].push({pattern:RegExp("(^|[\"'\\s])(?:"+a+")\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s'\">=]+(?=[\\s>]))","i"),lookbehind:!0,inside:{"attr-name":/^[^\s=]+/,"attr-value":{pattern:/=[\s\S]+/,inside:{value:{pattern:/(^=\s*(["']|(?!["'])))\S[\s\S]*(?=\2$)/,lookbehind:!0,alias:[e,"language-"+e],inside:Prism.languages[e]},punctuation:[{pattern:/^=/,alias:"attr-equals"},/"|'/]}}}})}}),Prism.languages.html=Prism.languages.markup,Prism.languages.mathml=Prism.languages.markup,Prism.languages.svg=Prism.languages.markup,Prism.languages.xml=Prism.languages.extend("markup",{}),Prism.languages.ssml=Prism.languages.xml,Prism.languages.atom=Prism.languages.xml,Prism.languages.rss=Prism.languages.xml;
+!function(s){var e=/(?:"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n])*')/;s.languages.css={comment:/\/\*[\s\S]*?\*\//,atrule:{pattern:RegExp("@[\\w-](?:[^;{\\s\"']|\\s+(?!\\s)|"+e.source+")*?(?:;|(?=\\s*\\{))"),inside:{rule:/^@[\w-]+/,"selector-function-argument":{pattern:/(\bselector\s*\(\s*(?![\s)]))(?:[^()\s]|\s+(?![\s)])|\((?:[^()]|\([^()]*\))*\))+(?=\s*\))/,lookbehind:!0,alias:"selector"},keyword:{pattern:/(^|[^\w-])(?:and|not|only|or)(?![\w-])/,lookbehind:!0}}},url:{pattern:RegExp("\\burl\\((?:"+e.source+"|(?:[^\\\\\r\n()\"']|\\\\[^])*)\\)","i"),greedy:!0,inside:{function:/^url/i,punctuation:/^\(|\)$/,string:{pattern:RegExp("^"+e.source+"$"),alias:"url"}}},selector:{pattern:RegExp("(^|[{}\\s])[^{}\\s](?:[^{};\"'\\s]|\\s+(?![\\s{])|"+e.source+")*(?=\\s*\\{)"),lookbehind:!0},string:{pattern:e,greedy:!0},property:{pattern:/(^|[^-\w\xA0-\uFFFF])(?!\s)[-_a-z\xA0-\uFFFF](?:(?!\s)[-\w\xA0-\uFFFF])*(?=\s*:)/i,lookbehind:!0},important:/!important\b/i,function:{pattern:/(^|[^-a-z0-9])[-a-z0-9]+(?=\()/i,lookbehind:!0},punctuation:/[(){};:,]/},s.languages.css.atrule.inside.rest=s.languages.css;var t=s.languages.markup;t&&(t.tag.addInlined("style","css"),t.tag.addAttribute("style","css"))}(Prism);
+Prism.languages.clike={comment:[{pattern:/(^|[^\\])\/\*[\s\S]*?(?:\*\/|$)/,lookbehind:!0,greedy:!0},{pattern:/(^|[^\\:])\/\/.*/,lookbehind:!0,greedy:!0}],string:{pattern:/(["'])(?:\\(?:\r\n|[\s\S])|(?!\1)[^\\\r\n])*\1/,greedy:!0},"class-name":{pattern:/(\b(?:class|extends|implements|instanceof|interface|new|trait)\s+|\bcatch\s+\()[\w.\\]+/i,lookbehind:!0,inside:{punctuation:/[.\\]/}},keyword:/\b(?:break|catch|continue|do|else|finally|for|function|if|in|instanceof|new|null|return|throw|try|while)\b/,boolean:/\b(?:false|true)\b/,function:/\b\w+(?=\()/,number:/\b0x[\da-f]+\b|(?:\b\d+(?:\.\d*)?|\B\.\d+)(?:e[+-]?\d+)?/i,operator:/[<>]=?|[!=]=?=?|--?|\+\+?|&&?|\|\|?|[?*/~^%]/,punctuation:/[{}[\];(),.:]/};
+Prism.languages.javascript=Prism.languages.extend("clike",{"class-name":[Prism.languages.clike["class-name"],{pattern:/(^|[^$\w\xA0-\uFFFF])(?!\s)[_$A-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*(?=\.(?:constructor|prototype))/,lookbehind:!0}],keyword:[{pattern:/((?:^|\})\s*)catch\b/,lookbehind:!0},{pattern:/(^|[^.]|\.\.\.\s*)\b(?:as|assert(?=\s*\{)|async(?=\s*(?:function\b|\(|[$\w\xA0-\uFFFF]|$))|await|break|case|class|const|continue|debugger|default|delete|do|else|enum|export|extends|finally(?=\s*(?:\{|$))|for|from(?=\s*(?:['"]|$))|function|(?:get|set)(?=\s*(?:[#\[$\w\xA0-\uFFFF]|$))|if|implements|import|in|instanceof|interface|let|new|null|of|package|private|protected|public|return|static|super|switch|this|throw|try|typeof|undefined|var|void|while|with|yield)\b/,lookbehind:!0}],function:/#?(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*(?=\s*(?:\.\s*(?:apply|bind|call)\s*)?\()/,number:{pattern:RegExp("(^|[^\\w$])(?:NaN|Infinity|0[bB][01]+(?:_[01]+)*n?|0[oO][0-7]+(?:_[0-7]+)*n?|0[xX][\\dA-Fa-f]+(?:_[\\dA-Fa-f]+)*n?|\\d+(?:_\\d+)*n|(?:\\d+(?:_\\d+)*(?:\\.(?:\\d+(?:_\\d+)*)?)?|\\.\\d+(?:_\\d+)*)(?:[Ee][+-]?\\d+(?:_\\d+)*)?)(?![\\w$])"),lookbehind:!0},operator:/--|\+\+|\*\*=?|=>|&&=?|\|\|=?|[!=]==|<<=?|>>>?=?|[-+*/%&|^!=<>]=?|\.{3}|\?\?=?|\?\.?|[~:]/}),Prism.languages.javascript["class-name"][0].pattern=/(\b(?:class|extends|implements|instanceof|interface|new)\s+)[\w.\\]+/,Prism.languages.insertBefore("javascript","keyword",{regex:{pattern:RegExp("((?:^|[^$\\w\\xA0-\\uFFFF.\"'\\])\\s]|\\b(?:return|yield))\\s*)/(?:(?:\\[(?:[^\\]\\\\\r\n]|\\\\.)*\\]|\\\\.|[^/\\\\\\[\r\n])+/[dgimyus]{0,7}|(?:\\[(?:[^[\\]\\\\\r\n]|\\\\.|\\[(?:[^[\\]\\\\\r\n]|\\\\.|\\[(?:[^[\\]\\\\\r\n]|\\\\.)*\\])*\\])*\\]|\\\\.|[^/\\\\\\[\r\n])+/[dgimyus]{0,7}v[dgimyus]{0,7})(?=(?:\\s|/\\*(?:[^*]|\\*(?!/))*\\*/)*(?:$|[\r\n,.;:})\\]]|//))"),lookbehind:!0,greedy:!0,inside:{"regex-source":{pattern:/^(\/)[\s\S]+(?=\/[a-z]*$)/,lookbehind:!0,alias:"language-regex",inside:Prism.languages.regex},"regex-delimiter":/^\/|\/$/,"regex-flags":/^[a-z]+$/}},"function-variable":{pattern:/#?(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*(?=\s*[=:]\s*(?:async\s*)?(?:\bfunction\b|(?:\((?:[^()]|\([^()]*\))*\)|(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*)\s*=>))/,alias:"function"},parameter:[{pattern:/(function(?:\s+(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*)?\s*\(\s*)(?!\s)(?:[^()\s]|\s+(?![\s)])|\([^()]*\))+(?=\s*\))/,lookbehind:!0,inside:Prism.languages.javascript},{pattern:/(^|[^$\w\xA0-\uFFFF])(?!\s)[_$a-z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*(?=\s*=>)/i,lookbehind:!0,inside:Prism.languages.javascript},{pattern:/(\(\s*)(?!\s)(?:[^()\s]|\s+(?![\s)])|\([^()]*\))+(?=\s*\)\s*=>)/,lookbehind:!0,inside:Prism.languages.javascript},{pattern:/((?:\b|\s|^)(?!(?:as|async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|finally|for|from|function|get|if|implements|import|in|instanceof|interface|let|new|null|of|package|private|protected|public|return|set|static|super|switch|this|throw|try|typeof|undefined|var|void|while|with|yield)(?![$\w\xA0-\uFFFF]))(?:(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*\s*)\(\s*|\]\s*\(\s*)(?!\s)(?:[^()\s]|\s+(?![\s)])|\([^()]*\))+(?=\s*\)\s*\{)/,lookbehind:!0,inside:Prism.languages.javascript}],constant:/\b[A-Z](?:[A-Z_]|\dx?)*\b/}),Prism.languages.insertBefore("javascript","string",{hashbang:{pattern:/^#!.*/,greedy:!0,alias:"comment"},"template-string":{pattern:/`(?:\\[\s\S]|\$\{(?:[^{}]|\{(?:[^{}]|\{[^}]*\})*\})+\}|(?!\$\{)[^\\`])*`/,greedy:!0,inside:{"template-punctuation":{pattern:/^`|`$/,alias:"string"},interpolation:{pattern:/((?:^|[^\\])(?:\\{2})*)\$\{(?:[^{}]|\{(?:[^{}]|\{[^}]*\})*\})+\}/,lookbehind:!0,inside:{"interpolation-punctuation":{pattern:/^\$\{|\}$/,alias:"punctuation"},rest:Prism.languages.javascript}},string:/[\s\S]+/}},"string-property":{pattern:/((?:^|[,{])[ \t]*)(["'])(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])*\2(?=\s*:)/m,lookbehind:!0,greedy:!0,alias:"property"}}),Prism.languages.insertBefore("javascript","operator",{"literal-property":{pattern:/((?:^|[,{])[ \t]*)(?!\s)[_$a-zA-Z\xA0-\uFFFF](?:(?!\s)[$\w\xA0-\uFFFF])*(?=\s*:)/m,lookbehind:!0,alias:"property"}}),Prism.languages.markup&&(Prism.languages.markup.tag.addInlined("script","javascript"),Prism.languages.markup.tag.addAttribute("on(?:abort|blur|change|click|composition(?:end|start|update)|dblclick|error|focus(?:in|out)?|key(?:down|up)|load|mouse(?:down|enter|leave|move|out|over|up)|reset|resize|scroll|select|slotchange|submit|unload|wheel)","javascript")),Prism.languages.js=Prism.languages.javascript;
+!function(e){var t="\\b(?:BASH|BASHOPTS|BASH_ALIASES|BASH_ARGC|BASH_ARGV|BASH_CMDS|BASH_COMPLETION_COMPAT_DIR|BASH_LINENO|BASH_REMATCH|BASH_SOURCE|BASH_VERSINFO|BASH_VERSION|COLORTERM|COLUMNS|COMP_WORDBREAKS|DBUS_SESSION_BUS_ADDRESS|DEFAULTS_PATH|DESKTOP_SESSION|DIRSTACK|DISPLAY|EUID|GDMSESSION|GDM_LANG|GNOME_KEYRING_CONTROL|GNOME_KEYRING_PID|GPG_AGENT_INFO|GROUPS|HISTCONTROL|HISTFILE|HISTFILESIZE|HISTSIZE|HOME|HOSTNAME|HOSTTYPE|IFS|INSTANCE|JOB|LANG|LANGUAGE|LC_ADDRESS|LC_ALL|LC_IDENTIFICATION|LC_MEASUREMENT|LC_MONETARY|LC_NAME|LC_NUMERIC|LC_PAPER|LC_TELEPHONE|LC_TIME|LESSCLOSE|LESSOPEN|LINES|LOGNAME|LS_COLORS|MACHTYPE|MAILCHECK|MANDATORY_PATH|NO_AT_BRIDGE|OLDPWD|OPTERR|OPTIND|ORBIT_SOCKETDIR|OSTYPE|PAPERSIZE|PATH|PIPESTATUS|PPID|PS1|PS2|PS3|PS4|PWD|RANDOM|REPLY|SECONDS|SELINUX_INIT|SESSION|SESSIONTYPE|SESSION_MANAGER|SHELL|SHELLOPTS|SHLVL|SSH_AUTH_SOCK|TERM|UID|UPSTART_EVENTS|UPSTART_INSTANCE|UPSTART_JOB|UPSTART_SESSION|USER|WINDOWID|XAUTHORITY|XDG_CONFIG_DIRS|XDG_CURRENT_DESKTOP|XDG_DATA_DIRS|XDG_GREETER_DATA_DIR|XDG_MENU_PREFIX|XDG_RUNTIME_DIR|XDG_SEAT|XDG_SEAT_PATH|XDG_SESSION_DESKTOP|XDG_SESSION_ID|XDG_SESSION_PATH|XDG_SESSION_TYPE|XDG_VTNR|XMODIFIERS)\\b",a={pattern:/(^(["']?)\w+\2)[ \t]+\S.*/,lookbehind:!0,alias:"punctuation",inside:null},n={bash:a,environment:{pattern:RegExp("\\$"+t),alias:"constant"},variable:[{pattern:/\$?\(\([\s\S]+?\)\)/,greedy:!0,inside:{variable:[{pattern:/(^\$\(\([\s\S]+)\)\)/,lookbehind:!0},/^\$\(\(/],number:/\b0x[\dA-Fa-f]+\b|(?:\b\d+(?:\.\d*)?|\B\.\d+)(?:[Ee]-?\d+)?/,operator:/--|\+\+|\*\*=?|<<=?|>>=?|&&|\|\||[=!+\-*/%<>^&|]=?|[?~:]/,punctuation:/\(\(?|\)\)?|,|;/}},{pattern:/\$\((?:\([^)]+\)|[^()])+\)|`[^`]+`/,greedy:!0,inside:{variable:/^\$\(|^`|\)$|`$/}},{pattern:/\$\{[^}]+\}/,greedy:!0,inside:{operator:/:[-=?+]?|[!\/]|##?|%%?|\^\^?|,,?/,punctuation:/[\[\]]/,environment:{pattern:RegExp("(\\{)"+t),lookbehind:!0,alias:"constant"}}},/\$(?:\w+|[#?*!@$])/],entity:/\\(?:[abceEfnrtv\\"]|O?[0-7]{1,3}|U[0-9a-fA-F]{8}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{1,2})/};e.languages.bash={shebang:{pattern:/^#!\s*\/.*/,alias:"important"},comment:{pattern:/(^|[^"{\\$])#.*/,lookbehind:!0},"function-name":[{pattern:/(\bfunction\s+)[\w-]+(?=(?:\s*\(?:\s*\))?\s*\{)/,lookbehind:!0,alias:"function"},{pattern:/\b[\w-]+(?=\s*\(\s*\)\s*\{)/,alias:"function"}],"for-or-select":{pattern:/(\b(?:for|select)\s+)\w+(?=\s+in\s)/,alias:"variable",lookbehind:!0},"assign-left":{pattern:/(^|[\s;|&]|[<>]\()\w+(?:\.\w+)*(?=\+?=)/,inside:{environment:{pattern:RegExp("(^|[\\s;|&]|[<>]\\()"+t),lookbehind:!0,alias:"constant"}},alias:"variable",lookbehind:!0},parameter:{pattern:/(^|\s)-{1,2}(?:\w+:[+-]?)?\w+(?:\.\w+)*(?=[=\s]|$)/,alias:"variable",lookbehind:!0},string:[{pattern:/((?:^|[^<])<<-?\s*)(\w+)\s[\s\S]*?(?:\r?\n|\r)\2/,lookbehind:!0,greedy:!0,inside:n},{pattern:/((?:^|[^<])<<-?\s*)(["'])(\w+)\2\s[\s\S]*?(?:\r?\n|\r)\3/,lookbehind:!0,greedy:!0,inside:{bash:a}},{pattern:/(^|[^\\](?:\\\\)*)"(?:\\[\s\S]|\$\([^)]+\)|\$(?!\()|`[^`]+`|[^"\\`$])*"/,lookbehind:!0,greedy:!0,inside:n},{pattern:/(^|[^$\\])'[^']*'/,lookbehind:!0,greedy:!0},{pattern:/\$'(?:[^'\\]|\\[\s\S])*'/,greedy:!0,inside:{entity:n.entity}}],environment:{pattern:RegExp("\\$?"+t),alias:"constant"},variable:n.variable,function:{pattern:/(^|[\s;|&]|[<>]\()(?:add|apropos|apt|apt-cache|apt-get|aptitude|aspell|automysqlbackup|awk|basename|bash|bc|bconsole|bg|bzip2|cal|cargo|cat|cfdisk|chgrp|chkconfig|chmod|chown|chroot|cksum|clear|cmp|column|comm|composer|cp|cron|crontab|csplit|curl|cut|date|dc|dd|ddrescue|debootstrap|df|diff|diff3|dig|dir|dircolors|dirname|dirs|dmesg|docker|docker-compose|du|egrep|eject|env|ethtool|expand|expect|expr|fdformat|fdisk|fg|fgrep|file|find|fmt|fold|format|free|fsck|ftp|fuser|gawk|git|gparted|grep|groupadd|groupdel|groupmod|groups|grub-mkconfig|gzip|halt|head|hg|history|host|hostname|htop|iconv|id|ifconfig|ifdown|ifup|import|install|ip|java|jobs|join|kill|killall|less|link|ln|locate|logname|logrotate|look|lpc|lpr|lprint|lprintd|lprintq|lprm|ls|lsof|lynx|make|man|mc|mdadm|mkconfig|mkdir|mke2fs|mkfifo|mkfs|mkisofs|mknod|mkswap|mmv|more|most|mount|mtools|mtr|mutt|mv|nano|nc|netstat|nice|nl|node|nohup|notify-send|npm|nslookup|op|open|parted|passwd|paste|pathchk|ping|pkill|pnpm|podman|podman-compose|popd|pr|printcap|printenv|ps|pushd|pv|quota|quotacheck|quotactl|ram|rar|rcp|reboot|remsync|rename|renice|rev|rm|rmdir|rpm|rsync|scp|screen|sdiff|sed|sendmail|seq|service|sftp|sh|shellcheck|shuf|shutdown|sleep|slocate|sort|split|ssh|stat|strace|su|sudo|sum|suspend|swapon|sync|sysctl|tac|tail|tar|tee|time|timeout|top|touch|tr|traceroute|tsort|tty|umount|uname|unexpand|uniq|units|unrar|unshar|unzip|update-grub|uptime|useradd|userdel|usermod|users|uudecode|uuencode|v|vcpkg|vdir|vi|vim|virsh|vmstat|wait|watch|wc|wget|whereis|which|who|whoami|write|xargs|xdg-open|yarn|yes|zenity|zip|zsh|zypper)(?=$|[)\s;|&])/,lookbehind:!0},keyword:{pattern:/(^|[\s;|&]|[<>]\()(?:case|do|done|elif|else|esac|fi|for|function|if|in|select|then|until|while)(?=$|[)\s;|&])/,lookbehind:!0},builtin:{pattern:/(^|[\s;|&]|[<>]\()(?:\.|:|alias|bind|break|builtin|caller|cd|command|continue|declare|echo|enable|eval|exec|exit|export|getopts|hash|help|let|local|logout|mapfile|printf|pwd|read|readarray|readonly|return|set|shift|shopt|source|test|times|trap|type|typeset|ulimit|umask|unalias|unset)(?=$|[)\s;|&])/,lookbehind:!0,alias:"class-name"},boolean:{pattern:/(^|[\s;|&]|[<>]\()(?:false|true)(?=$|[)\s;|&])/,lookbehind:!0},"file-descriptor":{pattern:/\B&\d\b/,alias:"important"},operator:{pattern:/\d?<>|>\||\+=|=[=~]?|!=?|<<[<-]?|[&\d]?>>|\d[<>]&?|[<>][&=]?|&[>&]?|\|[&|]?/,inside:{"file-descriptor":{pattern:/^\d/,alias:"important"}}},punctuation:/\$?\(\(?|\)\)?|\.\.|[{}[\];\\]/,number:{pattern:/(^|\s)(?:[1-9]\d*|0)(?:[.,]\d+)?\b/,lookbehind:!0}},a.inside=e.languages.bash;for(var s=["comment","function-name","for-or-select","assign-left","parameter","string","environment","function","keyword","builtin","boolean","file-descriptor","operator","punctuation","number"],o=n.variable[1].inside,i=0;i<s.length;i++)o[s[i]]=e.languages.bash[s[i]];e.languages.sh=e.languages.bash,e.languages.shell=e.languages.bash}(Prism);
+Prism.languages.c=Prism.languages.extend("clike",{comment:{pattern:/\/\/(?:[^\r\n\\]|\\(?:\r\n?|\n|(?![\r\n])))*|\/\*[\s\S]*?(?:\*\/|$)/,greedy:!0},string:{pattern:/"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"/,greedy:!0},"class-name":{pattern:/(\b(?:enum|struct)\s+(?:__attribute__\s*\(\([\s\S]*?\)\)\s*)?)\w+|\b[a-z]\w*_t\b/,lookbehind:!0},keyword:/\b(?:_Alignas|_Alignof|_Atomic|_Bool|_Complex|_Generic|_Imaginary|_Noreturn|_Static_assert|_Thread_local|__attribute__|asm|auto|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|goto|if|inline|int|long|register|return|short|signed|sizeof|static|struct|switch|typedef|typeof|union|unsigned|void|volatile|while)\b/,function:/\b[a-z_]\w*(?=\s*\()/i,number:/(?:\b0x(?:[\da-f]+(?:\.[\da-f]*)?|\.[\da-f]+)(?:p[+-]?\d+)?|(?:\b\d+(?:\.\d*)?|\B\.\d+)(?:e[+-]?\d+)?)[ful]{0,4}/i,operator:/>>=?|<<=?|->|([-+&|:])\1|[?:~]|[-+*/%&|^!=<>]=?/}),Prism.languages.insertBefore("c","string",{char:{pattern:/'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n]){0,32}'/,greedy:!0}}),Prism.languages.insertBefore("c","string",{macro:{pattern:/(^[\t ]*)#\s*[a-z](?:[^\r\n\\/]|\/(?!\*)|\/\*(?:[^*]|\*(?!\/))*\*\/|\\(?:\r\n|[\s\S]))*/im,lookbehind:!0,greedy:!0,alias:"property",inside:{string:[{pattern:/^(#\s*include\s*)<[^>]+>/,lookbehind:!0},Prism.languages.c.string],char:Prism.languages.c.char,comment:Prism.languages.c.comment,"macro-name":[{pattern:/(^#\s*define\s+)\w+\b(?!\()/i,lookbehind:!0},{pattern:/(^#\s*define\s+)\w+\b(?=\()/i,lookbehind:!0,alias:"function"}],directive:{pattern:/^(#\s*)[a-z]+/,lookbehind:!0,alias:"keyword"},"directive-hash":/^#/,punctuation:/##|\\(?=[\r\n])/,expression:{pattern:/\S[\s\S]*/,inside:Prism.languages.c}}}}),Prism.languages.insertBefore("c","function",{constant:/\b(?:EOF|NULL|SEEK_CUR|SEEK_END|SEEK_SET|__DATE__|__FILE__|__LINE__|__TIMESTAMP__|__TIME__|__func__|stderr|stdin|stdout)\b/}),delete Prism.languages.c.boolean;
+!function(e){var t=/\b(?:alignas|alignof|asm|auto|bool|break|case|catch|char|char16_t|char32_t|char8_t|class|co_await|co_return|co_yield|compl|concept|const|const_cast|consteval|constexpr|constinit|continue|decltype|default|delete|do|double|dynamic_cast|else|enum|explicit|export|extern|final|float|for|friend|goto|if|import|inline|int|int16_t|int32_t|int64_t|int8_t|long|module|mutable|namespace|new|noexcept|nullptr|operator|override|private|protected|public|register|reinterpret_cast|requires|return|short|signed|sizeof|static|static_assert|static_cast|struct|switch|template|this|thread_local|throw|try|typedef|typeid|typename|uint16_t|uint32_t|uint64_t|uint8_t|union|unsigned|using|virtual|void|volatile|wchar_t|while)\b/,n="\\b(?!<keyword>)\\w+(?:\\s*\\.\\s*\\w+)*\\b".replace(/<keyword>/g,(function(){return t.source}));e.languages.cpp=e.languages.extend("c",{"class-name":[{pattern:RegExp("(\\b(?:class|concept|enum|struct|typename)\\s+)(?!<keyword>)\\w+".replace(/<keyword>/g,(function(){return t.source}))),lookbehind:!0},/\b[A-Z]\w*(?=\s*::\s*\w+\s*\()/,/\b[A-Z_]\w*(?=\s*::\s*~\w+\s*\()/i,/\b\w+(?=\s*<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>\s*::\s*\w+\s*\()/],keyword:t,number:{pattern:/(?:\b0b[01']+|\b0x(?:[\da-f']+(?:\.[\da-f']*)?|\.[\da-f']+)(?:p[+-]?[\d']+)?|(?:\b[\d']+(?:\.[\d']*)?|\B\.[\d']+)(?:e[+-]?[\d']+)?)[ful]{0,4}/i,greedy:!0},operator:/>>=?|<<=?|->|--|\+\+|&&|\|\||[?:~]|<=>|[-+*/%&|^!=<>]=?|\b(?:and|and_eq|bitand|bitor|not|not_eq|or|or_eq|xor|xor_eq)\b/,boolean:/\b(?:false|true)\b/}),e.languages.insertBefore("cpp","string",{module:{pattern:RegExp('(\\b(?:import|module)\\s+)(?:"(?:\\\\(?:\r\n|[^])|[^"\\\\\r\n])*"|<[^<>\r\n]*>|'+"<mod-name>(?:\\s*:\\s*<mod-name>)?|:\\s*<mod-name>".replace(/<mod-name>/g,(function(){return n}))+")"),lookbehind:!0,greedy:!0,inside:{string:/^[<"][\s\S]+/,operator:/:/,punctuation:/\./}},"raw-string":{pattern:/R"([^()\\ ]{0,16})\([\s\S]*?\)\1"/,alias:"string",greedy:!0}}),e.languages.insertBefore("cpp","keyword",{"generic-function":{pattern:/\b(?!operator\b)[a-z_]\w*\s*<(?:[^<>]|<[^<>]*>)*>(?=\s*\()/i,inside:{function:/^\w+/,generic:{pattern:/<[\s\S]+/,alias:"class-name",inside:e.languages.cpp}}}}),e.languages.insertBefore("cpp","operator",{"double-colon":{pattern:/::/,alias:"punctuation"}}),e.languages.insertBefore("cpp","class-name",{"base-clause":{pattern:/(\b(?:class|struct)\s+\w+\s*:\s*)[^;{}"'\s]+(?:\s+[^;{}"'\s]+)*(?=\s*[;{])/,lookbehind:!0,greedy:!0,inside:e.languages.extend("cpp",{})}}),e.languages.insertBefore("inside","double-colon",{"class-name":/\b[a-z_]\w*\b(?!\s*::)/i},e.languages.cpp["base-clause"])}(Prism);
+!function(t){function a(t){return RegExp("(^(?:"+t+"):[ \t]*(?![ \t]))[^]+","i")}t.languages.http={"request-line":{pattern:/^(?:CONNECT|DELETE|GET|HEAD|OPTIONS|PATCH|POST|PRI|PUT|SEARCH|TRACE)\s(?:https?:\/\/|\/)\S*\sHTTP\/[\d.]+/m,inside:{method:{pattern:/^[A-Z]+\b/,alias:"property"},"request-target":{pattern:/^(\s)(?:https?:\/\/|\/)\S*(?=\s)/,lookbehind:!0,alias:"url",inside:t.languages.uri},"http-version":{pattern:/^(\s)HTTP\/[\d.]+/,lookbehind:!0,alias:"property"}}},"response-status":{pattern:/^HTTP\/[\d.]+ \d+ .+/m,inside:{"http-version":{pattern:/^HTTP\/[\d.]+/,alias:"property"},"status-code":{pattern:/^(\s)\d+(?=\s)/,lookbehind:!0,alias:"number"},"reason-phrase":{pattern:/^(\s).+/,lookbehind:!0,alias:"string"}}},header:{pattern:/^[\w-]+:.+(?:(?:\r\n?|\n)[ \t].+)*/m,inside:{"header-value":[{pattern:a("Content-Security-Policy"),lookbehind:!0,alias:["csp","languages-csp"],inside:t.languages.csp},{pattern:a("Public-Key-Pins(?:-Report-Only)?"),lookbehind:!0,alias:["hpkp","languages-hpkp"],inside:t.languages.hpkp},{pattern:a("Strict-Transport-Security"),lookbehind:!0,alias:["hsts","languages-hsts"],inside:t.languages.hsts},{pattern:a("[^:]+"),lookbehind:!0}],"header-name":{pattern:/^[^:]+/,alias:"keyword"},punctuation:/^:/}}};var e,n=t.languages,s={"application/javascript":n.javascript,"application/json":n.json||n.javascript,"application/xml":n.xml,"text/xml":n.xml,"text/html":n.html,"text/css":n.css,"text/plain":n.plain},i={"application/json":!0,"application/xml":!0};function r(t){var a=t.replace(/^[a-z]+\//,"");return"(?:"+t+"|\\w+/(?:[\\w.-]+\\+)+"+a+"(?![+\\w.-]))"}for(var p in s)if(s[p]){e=e||{};var l=i[p]?r(p):p;e[p.replace(/\//g,"-")]={pattern:RegExp("(content-type:\\s*"+l+"(?:(?:\r\n?|\n)[\\w-].*)*(?:\r(?:\n|(?!\n))|\n))[^ \t\\w-][^]*","i"),lookbehind:!0,inside:s[p]}}e&&t.languages.insertBefore("http","header",e)}(Prism);
+Prism.languages.hsts={directive:{pattern:/\b(?:includeSubDomains|max-age|preload)(?=[\s;=]|$)/i,alias:"property"},operator:/=/,punctuation:/;/};
+Prism.languages.json={property:{pattern:/(^|[^\\])"(?:\\.|[^\\"\r\n])*"(?=\s*:)/,lookbehind:!0,greedy:!0},string:{pattern:/(^|[^\\])"(?:\\.|[^\\"\r\n])*"(?!\s*:)/,lookbehind:!0,greedy:!0},comment:{pattern:/\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/,greedy:!0},number:/-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b/i,punctuation:/[{}[\],]/,operator:/:/,boolean:/\b(?:false|true)\b/,null:{pattern:/\bnull\b/,alias:"keyword"}},Prism.languages.webmanifest=Prism.languages.json;
+!function(n){function e(n){return n=n.replace(/<inner>/g,(function(){return"(?:\\\\.|[^\\\\\n\r]|(?:\n|\r\n?)(?![\r\n]))"})),RegExp("((?:^|[^\\\\])(?:\\\\{2})*)(?:"+n+")")}var t="(?:\\\\.|``(?:[^`\r\n]|`(?!`))+``|`[^`\r\n]+`|[^\\\\|\r\n`])+",a="\\|?__(?:\\|__)+\\|?(?:(?:\n|\r\n?)|(?![^]))".replace(/__/g,(function(){return t})),i="\\|?[ \t]*:?-{3,}:?[ \t]*(?:\\|[ \t]*:?-{3,}:?[ \t]*)+\\|?(?:\n|\r\n?)";n.languages.markdown=n.languages.extend("markup",{}),n.languages.insertBefore("markdown","prolog",{"front-matter-block":{pattern:/(^(?:\s*[\r\n])?)---(?!.)[\s\S]*?[\r\n]---(?!.)/,lookbehind:!0,greedy:!0,inside:{punctuation:/^---|---$/,"front-matter":{pattern:/\S+(?:\s+\S+)*/,alias:["yaml","language-yaml"],inside:n.languages.yaml}}},blockquote:{pattern:/^>(?:[\t ]*>)*/m,alias:"punctuation"},table:{pattern:RegExp("^"+a+i+"(?:"+a+")*","m"),inside:{"table-data-rows":{pattern:RegExp("^("+a+i+")(?:"+a+")*$"),lookbehind:!0,inside:{"table-data":{pattern:RegExp(t),inside:n.languages.markdown},punctuation:/\|/}},"table-line":{pattern:RegExp("^("+a+")"+i+"$"),lookbehind:!0,inside:{punctuation:/\||:?-{3,}:?/}},"table-header-row":{pattern:RegExp("^"+a+"$"),inside:{"table-header":{pattern:RegExp(t),alias:"important",inside:n.languages.markdown},punctuation:/\|/}}}},code:[{pattern:/((?:^|\n)[ \t]*\n|(?:^|\r\n?)[ \t]*\r\n?)(?: {4}|\t).+(?:(?:\n|\r\n?)(?: {4}|\t).+)*/,lookbehind:!0,alias:"keyword"},{pattern:/^```[\s\S]*?^```$/m,greedy:!0,inside:{"code-block":{pattern:/^(```.*(?:\n|\r\n?))[\s\S]+?(?=(?:\n|\r\n?)^```$)/m,lookbehind:!0},"code-language":{pattern:/^(```).+/,lookbehind:!0},punctuation:/```/}}],title:[{pattern:/\S.*(?:\n|\r\n?)(?:==+|--+)(?=[ \t]*$)/m,alias:"important",inside:{punctuation:/==+$|--+$/}},{pattern:/(^\s*)#.+/m,lookbehind:!0,alias:"important",inside:{punctuation:/^#+|#+$/}}],hr:{pattern:/(^\s*)([*-])(?:[\t ]*\2){2,}(?=\s*$)/m,lookbehind:!0,alias:"punctuation"},list:{pattern:/(^\s*)(?:[*+-]|\d+\.)(?=[\t ].)/m,lookbehind:!0,alias:"punctuation"},"url-reference":{pattern:/!?\[[^\]]+\]:[\t ]+(?:\S+|<(?:\\.|[^>\\])+>)(?:[\t ]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?/,inside:{variable:{pattern:/^(!?\[)[^\]]+/,lookbehind:!0},string:/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))$/,punctuation:/^[\[\]!:]|[<>]/},alias:"url"},bold:{pattern:e("\\b__(?:(?!_)<inner>|_(?:(?!_)<inner>)+_)+__\\b|\\*\\*(?:(?!\\*)<inner>|\\*(?:(?!\\*)<inner>)+\\*)+\\*\\*"),lookbehind:!0,greedy:!0,inside:{content:{pattern:/(^..)[\s\S]+(?=..$)/,lookbehind:!0,inside:{}},punctuation:/\*\*|__/}},italic:{pattern:e("\\b_(?:(?!_)<inner>|__(?:(?!_)<inner>)+__)+_\\b|\\*(?:(?!\\*)<inner>|\\*\\*(?:(?!\\*)<inner>)+\\*\\*)+\\*"),lookbehind:!0,greedy:!0,inside:{content:{pattern:/(^.)[\s\S]+(?=.$)/,lookbehind:!0,inside:{}},punctuation:/[*_]/}},strike:{pattern:e("(~~?)(?:(?!~)<inner>)+\\2"),lookbehind:!0,greedy:!0,inside:{content:{pattern:/(^~~?)[\s\S]+(?=\1$)/,lookbehind:!0,inside:{}},punctuation:/~~?/}},"code-snippet":{pattern:/(^|[^\\`])(?:``[^`\r\n]+(?:`[^`\r\n]+)*``(?!`)|`[^`\r\n]+`(?!`))/,lookbehind:!0,greedy:!0,alias:["code","keyword"]},url:{pattern:e('!?\\[(?:(?!\\])<inner>)+\\](?:\\([^\\s)]+(?:[\t ]+"(?:\\\\.|[^"\\\\])*")?\\)|[ \t]?\\[(?:(?!\\])<inner>)+\\])'),lookbehind:!0,greedy:!0,inside:{operator:/^!/,content:{pattern:/(^\[)[^\]]+(?=\])/,lookbehind:!0,inside:{}},variable:{pattern:/(^\][ \t]?\[)[^\]]+(?=\]$)/,lookbehind:!0},url:{pattern:/(^\]\()[^\s)]+/,lookbehind:!0},string:{pattern:/(^[ \t]+)"(?:\\.|[^"\\])*"(?=\)$)/,lookbehind:!0}}}}),["url","bold","italic","strike"].forEach((function(e){["url","bold","italic","strike","code-snippet"].forEach((function(t){e!==t&&(n.languages.markdown[e].inside.content.inside[t]=n.languages.markdown[t])}))})),n.hooks.add("after-tokenize",(function(n){"markdown"!==n.language&&"md"!==n.language||function n(e){if(e&&"string"!=typeof e)for(var t=0,a=e.length;t<a;t++){var i=e[t];if("code"===i.type){var r=i.content[1],o=i.content[3];if(r&&o&&"code-language"===r.type&&"code-block"===o.type&&"string"==typeof r.content){var l=r.content.replace(/\b#/g,"sharp").replace(/\b\+\+/g,"pp"),s="language-"+(l=(/[a-z][\w-]*/i.exec(l)||[""])[0].toLowerCase());o.alias?"string"==typeof o.alias?o.alias=[o.alias,s]:o.alias.push(s):o.alias=[s]}}else n(i.content)}}(n.tokens)})),n.hooks.add("wrap",(function(e){if("code-block"===e.type){for(var t="",a=0,i=e.classes.length;a<i;a++){var s=e.classes[a],d=/language-(.+)/.exec(s);if(d){t=d[1];break}}var p=n.languages[t];if(p)e.content=n.highlight(e.content.replace(r,"").replace(/&(\w{1,8}|#x?[\da-f]{1,8});/gi,(function(n,e){var t;return"#"===(e=e.toLowerCase())[0]?(t="x"===e[1]?parseInt(e.slice(2),16):Number(e.slice(1)),l(t)):o[e]||n})),p,t);else if(t&&"none"!==t&&n.plugins.autoloader){var u="md-"+(new Date).valueOf()+"-"+Math.floor(1e16*Math.random());e.attributes.id=u,n.plugins.autoloader.loadLanguages(t,(function(){var e=document.getElementById(u);e&&(e.innerHTML=n.highlight(e.textContent,n.languages[t],t))}))}}}));var r=RegExp(n.languages.markup.tag.pattern.source,"gi"),o={amp:"&",lt:"<",gt:">",quot:'"'},l=String.fromCodePoint||String.fromCharCode;n.languages.md=n.languages.markdown}(Prism);
+Prism.languages.objectivec=Prism.languages.extend("c",{string:{pattern:/@?"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"/,greedy:!0},keyword:/\b(?:asm|auto|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|goto|if|in|inline|int|long|register|return|self|short|signed|sizeof|static|struct|super|switch|typedef|typeof|union|unsigned|void|volatile|while)\b|(?:@interface|@end|@implementation|@protocol|@class|@public|@protected|@private|@property|@try|@catch|@finally|@throw|@synthesize|@dynamic|@selector)\b/,operator:/-[->]?|\+\+?|!=?|<<?=?|>>?=?|==?|&&?|\|\|?|[~^%?*\/@]/}),delete Prism.languages.objectivec["class-name"],Prism.languages.objc=Prism.languages.objectivec;
+Prism.languages.python={comment:{pattern:/(^|[^\\])#.*/,lookbehind:!0,greedy:!0},"string-interpolation":{pattern:/(?:f|fr|rf)(?:("""|''')[\s\S]*?\1|("|')(?:\\.|(?!\2)[^\\\r\n])*\2)/i,greedy:!0,inside:{interpolation:{pattern:/((?:^|[^{])(?:\{\{)*)\{(?!\{)(?:[^{}]|\{(?!\{)(?:[^{}]|\{(?!\{)(?:[^{}])+\})+\})+\}/,lookbehind:!0,inside:{"format-spec":{pattern:/(:)[^:(){}]+(?=\}$)/,lookbehind:!0},"conversion-option":{pattern:/![sra](?=[:}]$)/,alias:"punctuation"},rest:null}},string:/[\s\S]+/}},"triple-quoted-string":{pattern:/(?:[rub]|br|rb)?("""|''')[\s\S]*?\1/i,greedy:!0,alias:"string"},string:{pattern:/(?:[rub]|br|rb)?("|')(?:\\.|(?!\1)[^\\\r\n])*\1/i,greedy:!0},function:{pattern:/((?:^|\s)def[ \t]+)[a-zA-Z_]\w*(?=\s*\()/g,lookbehind:!0},"class-name":{pattern:/(\bclass\s+)\w+/i,lookbehind:!0},decorator:{pattern:/(^[\t ]*)@\w+(?:\.\w+)*/m,lookbehind:!0,alias:["annotation","punctuation"],inside:{punctuation:/\./}},keyword:/\b(?:_(?=\s*:)|and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|exec|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|print|raise|return|try|while|with|yield)\b/,builtin:/\b(?:__import__|abs|all|any|apply|ascii|basestring|bin|bool|buffer|bytearray|bytes|callable|chr|classmethod|cmp|coerce|compile|complex|delattr|dict|dir|divmod|enumerate|eval|execfile|file|filter|float|format|frozenset|getattr|globals|hasattr|hash|help|hex|id|input|int|intern|isinstance|issubclass|iter|len|list|locals|long|map|max|memoryview|min|next|object|oct|open|ord|pow|property|range|raw_input|reduce|reload|repr|reversed|round|set|setattr|slice|sorted|staticmethod|str|sum|super|tuple|type|unichr|unicode|vars|xrange|zip)\b/,boolean:/\b(?:False|None|True)\b/,number:/\b0(?:b(?:_?[01])+|o(?:_?[0-7])+|x(?:_?[a-f0-9])+)\b|(?:\b\d+(?:_\d+)*(?:\.(?:\d+(?:_\d+)*)?)?|\B\.\d+(?:_\d+)*)(?:e[+-]?\d+(?:_\d+)*)?j?(?!\w)/i,operator:/[-+%=]=?|!=|:=|\*\*?=?|\/\/?=?|<[<=>]?|>[=>]?|[&|^~]/,punctuation:/[{}[\];(),.:]/},Prism.languages.python["string-interpolation"].inside.interpolation.inside.rest=Prism.languages.python,Prism.languages.py=Prism.languages.python;
+Prism.languages.swift={comment:{pattern:/(^|[^\\:])(?:\/\/.*|\/\*(?:[^/*]|\/(?!\*)|\*(?!\/)|\/\*(?:[^*]|\*(?!\/))*\*\/)*\*\/)/,lookbehind:!0,greedy:!0},"string-literal":[{pattern:RegExp('(^|[^"#])(?:"(?:\\\\(?:\\((?:[^()]|\\([^()]*\\))*\\)|\r\n|[^(])|[^\\\\\r\n"])*"|"""(?:\\\\(?:\\((?:[^()]|\\([^()]*\\))*\\)|[^(])|[^\\\\"]|"(?!""))*""")(?!["#])'),lookbehind:!0,greedy:!0,inside:{interpolation:{pattern:/(\\\()(?:[^()]|\([^()]*\))*(?=\))/,lookbehind:!0,inside:null},"interpolation-punctuation":{pattern:/^\)|\\\($/,alias:"punctuation"},punctuation:/\\(?=[\r\n])/,string:/[\s\S]+/}},{pattern:RegExp('(^|[^"#])(#+)(?:"(?:\\\\(?:#+\\((?:[^()]|\\([^()]*\\))*\\)|\r\n|[^#])|[^\\\\\r\n])*?"|"""(?:\\\\(?:#+\\((?:[^()]|\\([^()]*\\))*\\)|[^#])|[^\\\\])*?""")\\2'),lookbehind:!0,greedy:!0,inside:{interpolation:{pattern:/(\\#+\()(?:[^()]|\([^()]*\))*(?=\))/,lookbehind:!0,inside:null},"interpolation-punctuation":{pattern:/^\)|\\#+\($/,alias:"punctuation"},string:/[\s\S]+/}}],directive:{pattern:RegExp("#(?:(?:elseif|if)\\b(?:[ \t]*(?:![ \t]*)?(?:\\b\\w+\\b(?:[ \t]*\\((?:[^()]|\\([^()]*\\))*\\))?|\\((?:[^()]|\\([^()]*\\))*\\))(?:[ \t]*(?:&&|\\|\\|))?)+|(?:else|endif)\\b)"),alias:"property",inside:{"directive-name":/^#\w+/,boolean:/\b(?:false|true)\b/,number:/\b\d+(?:\.\d+)*\b/,operator:/!|&&|\|\||[<>]=?/,punctuation:/[(),]/}},literal:{pattern:/#(?:colorLiteral|column|dsohandle|file(?:ID|Literal|Path)?|function|imageLiteral|line)\b/,alias:"constant"},"other-directive":{pattern:/#\w+\b/,alias:"property"},attribute:{pattern:/@\w+/,alias:"atrule"},"function-definition":{pattern:/(\bfunc\s+)\w+/,lookbehind:!0,alias:"function"},label:{pattern:/\b(break|continue)\s+\w+|\b[a-zA-Z_]\w*(?=\s*:\s*(?:for|repeat|while)\b)/,lookbehind:!0,alias:"important"},keyword:/\b(?:Any|Protocol|Self|Type|actor|as|assignment|associatedtype|associativity|async|await|break|case|catch|class|continue|convenience|default|defer|deinit|didSet|do|dynamic|else|enum|extension|fallthrough|fileprivate|final|for|func|get|guard|higherThan|if|import|in|indirect|infix|init|inout|internal|is|isolated|lazy|left|let|lowerThan|mutating|none|nonisolated|nonmutating|open|operator|optional|override|postfix|precedencegroup|prefix|private|protocol|public|repeat|required|rethrows|return|right|safe|self|set|some|static|struct|subscript|super|switch|throw|throws|try|typealias|unowned|unsafe|var|weak|where|while|willSet)\b/,boolean:/\b(?:false|true)\b/,nil:{pattern:/\bnil\b/,alias:"constant"},"short-argument":/\$\d+\b/,omit:{pattern:/\b_\b/,alias:"keyword"},number:/\b(?:[\d_]+(?:\.[\de_]+)?|0x[a-f0-9_]+(?:\.[a-f0-9p_]+)?|0b[01_]+|0o[0-7_]+)\b/i,"class-name":/\b[A-Z](?:[A-Z_\d]*[a-z]\w*)?\b/,function:/\b[a-z_]\w*(?=\s*\()/i,constant:/\b(?:[A-Z_]{2,}|k[A-Z][A-Za-z_]+)\b/,operator:/[-+*/%=!<>&|^~?]+|\.[.\-+*/%=!<>&|^~?]+/,punctuation:/[{}[\]();,.:\\]/},Prism.languages.swift["string-literal"].forEach((function(e){e.inside.interpolation.inside=Prism.languages.swift}));
+</script>
+</body></html>
+

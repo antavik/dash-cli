@@ -1,0 +1,538 @@
+200 text/html
+<html><head><title>ls(1)</title><style>body {background:white;padding-top:20px;color:#4E443C}a{color:#0388a6;text-decoration:none;-webkit-transition-property:color;-moz-transition-property:color;-ms-transition-property:color;-o-transition-property:color;transition-property:color;-webkit-transition-duration:0.3s;-moz-transition-duration:0.3s;-ms-transition-duration:0.3s;-o-transition-duration:0.3s;transition-duration:0.3s}a:hover{color:#04b1d8}</style></head><body><pre><font style='font-size:12px; font-family: "SF Mono", "Menlo", Courier;'><div style='color:#9A9994;padding-left:22px;text-align:left; margin-bottom:6px;'><b>LS(1)                       General Commands Manual                      LS(1)</b></div><div style='text-align:left'><div style='text-align:left;background-color:white;padding:22px; padding-top:9px; display:inline-block;'><a name="NAME"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>NAME</b>
+</span>
+     <b>ls</b> &#x2013; list directory contents
+
+<a name="SYNOPSIS"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>SYNOPSIS</b>
+</span>
+     <b>ls</b> [<b>-@ABCFGHILOPRSTUWabcdefghiklmnopqrstuvwxy1%,</b>] [<b>--color</b>=<b>when</b>]
+        [<b>-D</b> <b>format</b>] [<b>file</b> <b>...</b>]
+
+<a name="DESCRIPTION"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>DESCRIPTION</b>
+</span>
+     For each operand that names a <b>file</b> of a type other than directory, <b>ls</b>
+     displays its name as well as any requested, associated information.  For
+     each operand that names a <b>file</b> of type directory, <b>ls</b> displays the names
+     of files contained within that directory, as well as any requested,
+     associated information.
+
+     If no operands are given, the contents of the current directory are
+     displayed.  If more than one operand is given, non-directory operands are
+     displayed first; directory and non-directory operands are sorted
+     separately and in lexicographical order.
+
+     The following options are available:
+
+     <b>-@</b>      Display extended attribute keys and sizes in long (<b>-l</b>) output.
+
+     <b>-A</b>      Include directory entries whose names begin with a dot (&#x2018;<b>.</b>&#x2019;)
+             except for <b>.</b> and <b>..</b>.  Automatically set for the super-user unless
+             <b>-I</b> is specified.
+
+     <b>-B</b>      Force printing of non-printable characters (as defined by
+             <a href="/Dash/dash-man-page/load?query=ctype(3)">ctype(3)</a> and current locale settings) in file names as \<b>xxx</b>,
+             where <b>xxx</b> is the numeric value of the character in octal.  This
+             option is not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-C</b>      Force multi-column output; this is the default when output is to
+             a terminal.
+
+     <b>-D</b> <b>format</b>
+             When printing in the long (<b>-l</b>) format, use <b>format</b> to format the
+             date and time output.  The argument <b>format</b> is a string used by
+             <a href="/Dash/dash-man-page/load?query=strftime(3)">strftime(3)</a>.  Depending on the choice of format string, this may
+             result in a different number of columns in the output.  This
+             option overrides the <b>-T</b> option.  This option is not defined in
+             IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-F</b>      Display a slash (&#x2018;/&#x2019;) immediately after each pathname that is a
+             directory, an asterisk (&#x2018;*&#x2019;) after each that is executable, an at
+             sign (&#x2018;@&#x2019;) after each symbolic link, an equals sign (&#x2018;=&#x2019;) after
+             each socket, a percent sign (&#x2018;%&#x2019;) after each whiteout, and a
+             vertical bar (&#x2018;|&#x2019;) after each that is a FIFO.
+
+     <b>-G</b>      Enable colorized output.  This option is equivalent to defining
+             CLICOLOR or COLORTERM in the environment and setting
+             <b>--color</b>=<b>auto</b>.  (See below.)  This functionality can be compiled
+             out by removing the definition of COLORLS.  This option is not
+             defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-H</b>      Symbolic links on the command line are followed.  This option is
+             assumed if none of the <b>-F</b>, <b>-d</b>, or <b>-l</b> options are specified.
+
+     <b>-I</b>      Prevent <b>-A</b> from being automatically set for the super-user.  This
+             option is not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-L</b>      Follow all symbolic links to final target and list the file or
+             directory the link references rather than the link itself.  This
+             option cancels the <b>-P</b> option.
+
+     <b>-O</b>      Include the file flags in a long (<b>-l</b>) output.  This option is
+             incompatible with IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).  See
+             <a href="/Dash/dash-man-page/load?query=chflags(1)">chflags(1)</a> for a list of file flags and their meanings.
+
+     <b>-P</b>      If argument is a symbolic link, list the link itself rather than
+             the object the link references.  This option cancels the <b>-H</b> and
+             <b>-L</b> options.
+
+     <b>-R</b>      Recursively list subdirectories encountered.
+
+     <b>-S</b>      Sort by size (largest file first) before sorting the operands in
+             lexicographical order.
+
+     <b>-T</b>      When printing in the long (<b>-l</b>) format, display complete time
+             information for the file, including month, day, hour, minute,
+             second, and year.  The <b>-D</b> option gives even more control over the
+             output format.  This option is not defined in IEEE Std
+             1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-U</b>      Use time when file was created for sorting or printing.  This
+             option is not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-W</b>      Display whiteouts when scanning directories.  This option is not
+             defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-X</b>      When listing recursively, do not descend into directories that
+             would cross file system boundaries.  More specifically, this
+             option will prevent descending into directories that have a
+             different device number.
+
+     <b>-a</b>      Include directory entries whose names begin with a dot (&#x2018;<b>.</b>&#x2019;).
+
+     <b>-b</b>      As <b>-B</b>, but use C escape codes whenever possible.  This option is
+             not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-c</b>      Use time when file status was last changed for sorting or
+             printing.
+
+     <b>--color</b>=<b>when</b>
+             Output colored escape sequences based on <b>when</b>, which may be set
+             to either <b>always</b>, <b>auto</b>, or <b>never</b>.
+
+             <b>always</b> will make <b>ls</b> always output color.  If TERM is unset or set
+             to an invalid terminal, then <b>ls</b> will fall back to explicit ANSI
+             escape sequences without the help of termcap(5)</a>.  <b>always</b> is the
+             default if <b>--color</b> is specified without an argument.
+
+             <b>auto</b> will make <b>ls</b> output escape sequences based on termcap(5)</a>,
+             but only if stdout is a tty and either the <b>-G</b> flag is specified
+             or the COLORTERM environment variable is set and not empty.
+
+             <b>never</b> will disable color regardless of environment variables.
+             <b>never</b> is the default when neither <b>--color</b> nor <b>-G</b> is specified.
+
+             For compatibility with GNU coreutils, <b>ls</b> supports <b>yes</b> or <b>force</b> as
+             equivalent to <b>always</b>, <b>no</b> or <b>none</b> as equivalent to <b>never</b>, and <b>tty</b>
+             or <b>if-tty</b> as equivalent to <b>auto</b>.
+
+     <b>-d</b>      Directories are listed as plain files (not searched recursively).
+
+     <b>-e</b>      Print the Access Control List (ACL) associated with the file, if
+             present, in long (<b>-l</b>) output.
+
+     <b>-f</b>      Output is not sorted.  This option turns on <b>-a</b>.  It also negates
+             the effect of the <b>-r</b>, <b>-S</b> and <b>-t</b> options.  As allowed by IEEE Std
+             1003.1-2008 (&#x201c;POSIX.1&#x201d;), this option has no effect on the <b>-d</b>, <b>-l</b>,
+             <b>-R</b> and <b>-s</b> options.
+
+     <b>-g</b>      This option has no effect.  It is only available for
+             compatibility with 4.3BSD, where it was used to display the group
+             name in the long (<b>-l</b>) format output.  This option is incompatible
+             with IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-h</b>      When used with the <b>-l</b> option, use unit suffixes: Byte, Kilobyte,
+             Megabyte, Gigabyte, Terabyte and Petabyte in order to reduce the
+             number of digits to four or fewer using base 2 for sizes.  This
+             option is not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-i</b>      For each file, print the file's file serial number (inode
+             number).
+
+     <b>-k</b>      This has the same effect as setting environment variable
+             BLOCKSIZE to 1024, except that it also nullifies any <b>-h</b> options
+             to its left.
+
+     <b>-l</b>      (The lowercase letter &#x201c;ell&#x201d;.) List files in the long format, as
+             described in the <b>The</b> <b>Long</b> <b>Format</b> subsection below.
+
+     <b>-m</b>      Stream output format; list files across the page, separated by
+             commas.
+
+     <b>-n</b>      Display user and group IDs numerically rather than converting to
+             a user or group name in a long (<b>-l</b>) output.  This option turns on
+             the <b>-l</b> option.
+
+     <b>-o</b>      List in long format, but omit the group id.
+
+     <b>-p</b>      Write a slash (&#x2018;/&#x2019;) after each filename if that file is a
+             directory.
+
+     <b>-q</b>      Force printing of non-graphic characters in file names as the
+             character &#x2018;?&#x2019;; this is the default when output is to a terminal.
+
+     <b>-r</b>      Reverse the order of the sort.
+
+     <b>-s</b>      Display the number of blocks used in the file system by each
+             file.  Block sizes and directory totals are handled as described
+             in <b>The</b> <b>Long</b> <b>Format</b> subsection below, except (if the long format
+             is not also requested) the directory totals are not output when
+             the output is in a single column, even if multi-column output is
+             requested.  (<b>-l</b>) format, display complete time information for
+             the file, including month, day, hour, minute, second, and year.
+             The <b>-D</b> option gives even more control over the output format.
+             This option is not defined in IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-t</b>      Sort by descending time modified (most recently modified first).
+             If two files have the same modification timestamp, sort their
+             names in ascending lexicographical order.  The <b>-r</b> option reverses
+             both of these sort orders.
+
+             Note that these sort orders are contradictory: the time sequence
+             is in descending order, the lexicographical sort is in ascending
+             order.  This behavior is mandated by IEEE Std 1003.2 (&#x201c;POSIX.2&#x201d;).
+             This feature can cause problems listing files stored with
+             sequential names on FAT file systems, such as from digital
+             cameras, where it is possible to have more than one image with
+             the same timestamp.  In such a case, the photos cannot be listed
+             in the sequence in which they were taken.  To ensure the same
+             sort order for time and for lexicographical sorting, set the
+             environment variable LS_SAMESORT or use the <b>-y</b> option.  This
+             causes <b>ls</b> to reverse the lexicographical sort order when sorting
+             files with the same modification timestamp.
+
+     <b>-u</b>      Use time of last access, instead of time of last modification of
+             the file for sorting (<b>-t</b>) or long printing (<b>-l</b>).
+
+     <b>-v</b>      Force unedited printing of non-graphic characters; this is the
+             default when output is not to a terminal.
+
+     <b>-w</b>      Force raw printing of non-printable characters.  This is the
+             default when output is not to a terminal.  This option is not
+             defined in IEEE Std 1003.1-2001 (&#x201c;POSIX.1&#x201d;).
+
+     <b>-x</b>      The same as <b>-C</b>, except that the multi-column output is produced
+             with entries sorted across, rather than down, the columns.
+
+     <b>-y</b>      When the <b>-t</b> option is set, sort the alphabetical output in the
+             same order as the time output.  This has the same effect as
+             setting LS_SAMESORT.  See the description of the <b>-t</b> option for
+             more details.  This option is not defined in IEEE Std 1003.1-2001
+             (&#x201c;POSIX.1&#x201d;).
+
+     <b>-%</b>      Distinguish dataless files and directories with a '%' character
+             in long (<b>-l</b>) output, and don't materialize dataless directories
+             when listing them.
+
+     <b>-1</b>      (The numeric digit &#x201c;one&#x201d;.) Force output to be one entry per line.
+             This is the default when output is not to a terminal.
+
+     <b>-</b>,      (Comma) When the <b>-l</b> option is set, print file sizes grouped and
+             separated by thousands using the non-monetary separator returned
+             by <a href="/Dash/dash-man-page/load?query=localeconv(3)">localeconv(3)</a>, typically a comma or period.  If no locale is
+             set, or the locale does not have a non-monetary separator, this
+             option has no effect.  This option is not defined in IEEE Std
+             1003.1-2001 (&#x201c;POSIX.1&#x201d;).
+
+     The <b>-1</b>, <b>-C</b>, <b>-x</b>, and <b>-l</b> options all override each other; the last one
+     specified determines the format used.
+
+     The <b>-c</b>, <b>-u</b>, and <b>-U</b> options all override each other; the last one
+     specified determines the file time used.
+
+     The <b>-S</b> and <b>-t</b> options override each other; the last one specified
+     determines the sort order used.
+
+     The <b>-B</b>, <b>-b</b>, <b>-w</b>, and <b>-q</b> options all override each other; the last one
+     specified determines the format used for non-printable characters.
+
+     The <b>-H</b>, <b>-L</b> and <b>-P</b> options all override each other (either partially or
+     fully); they are applied in the order specified.
+
+     By default, <b>ls</b> lists one entry per line to standard output; the
+     exceptions are to terminals or when the <b>-C</b> or <b>-x</b> options are specified.
+
+     File information is displayed with one or more &#x27e8;blank&#x27e9;s separating the
+     information associated with the <b>-i</b>, <b>-s</b>, and <b>-l</b> options.
+
+   <b>The</b> <b>Long</b> <b>Format</b>
+     If the <b>-l</b> option is given, the following information is displayed for
+     each file: file mode, number of links, owner name, group name, number of
+     bytes in the file, abbreviated month, day-of-month file was last
+     modified, hour file last modified, minute file last modified, and the
+     pathname.  If the file or directory has extended attributes, the
+     permissions field printed by the <b>-l</b> option is followed by a '@'
+     character.  Otherwise, if the file or directory has extended security
+     information (such as an access control list), the permissions field
+     printed by the <b>-l</b> option is followed by a '+' character.  If the <b>-%</b>
+     option is given, a '%' character follows the permissions field for
+     dataless files and directories, possibly replacing the '@' or '+'
+     character.
+
+     If the modification time of the file is more than 6 months in the past or
+     future, and the <b>-D</b> or <b>-T</b> are not specified, then the year of the last
+     modification is displayed in place of the hour and minute fields.
+
+     If the owner or group names are not a known user or group name, or the <b>-n</b>
+     option is given, the numeric ID's are displayed.
+
+     If the file is a character special or block special file, the device
+     number for the file is displayed in the size field.  If the file is a
+     symbolic link the pathname of the linked-to file is preceded by &#x201c;-&gt;&#x201d;.
+
+     The listing of a directory's contents is preceded by a labeled total
+     number of blocks used in the file system by the files which are listed as
+     the directory's contents (which may or may not include <b>.</b> and <b>..</b> and other
+     files which start with a dot, depending on other options).
+
+     The default block size is 512 bytes.  The block size may be set with
+     option <b>-k</b> or environment variable BLOCKSIZE.  Numbers of blocks in the
+     output will have been rounded up so the numbers of bytes is at least as
+     many as used by the corresponding file system blocks (which might have a
+     different size).
+
+     The file mode printed under the <b>-l</b> option consists of the entry type and
+     the permissions.  The entry type character describes the type of file, as
+     follows:
+
+           <b>-</b>     Regular file.
+           <b>b</b>     Block special file.
+           <b>c</b>     Character special file.
+           <b>d</b>     Directory.
+           <b>l</b>     Symbolic link.
+           <b>p</b>     FIFO.
+           <b>s</b>     Socket.
+           <b>w</b>     Whiteout.
+
+     The next three fields are three characters each: owner permissions, group
+     permissions, and other permissions.  Each field has three character
+     positions:
+
+           1.   If <b>r</b>, the file is readable; if <b>-</b>, it is not readable.
+
+           2.   If <b>w</b>, the file is writable; if <b>-</b>, it is not writable.
+
+           3.   The first of the following that applies:
+
+                      <b>S</b>     If in the owner permissions, the file is not
+                            executable and set-user-ID mode is set.  If in the
+                            group permissions, the file is not executable and
+                            set-group-ID mode is set.
+
+                      <b>s</b>     If in the owner permissions, the file is
+                            executable and set-user-ID mode is set.  If in the
+                            group permissions, the file is executable and
+                            setgroup-ID mode is set.
+
+                      <b>x</b>     The file is executable or the directory is
+                            searchable.
+
+                      <b>-</b>     The file is neither readable, writable,
+                            executable, nor set-user-ID nor set-group-ID mode,
+                            nor sticky.  (See below.)
+
+                These next two apply only to the third character in the last
+                group (other permissions).
+
+                      <b>T</b>     The sticky bit is set (mode 1000), but not execute
+                            or search permission.  (See <a href="/Dash/dash-man-page/load?query=chmod(1)">chmod(1)</a> or
+                            <a href="/Dash/dash-man-page/load?query=sticky(7)">sticky(7)</a>.)
+
+                      <b>t</b>     The sticky bit is set (mode 1000), and is
+                            searchable or executable.  (See <a href="/Dash/dash-man-page/load?query=chmod(1)">chmod(1)</a> or
+                            <a href="/Dash/dash-man-page/load?query=sticky(7)">sticky(7)</a>.)
+
+     The next field contains a plus (&#x2018;+&#x2019;) character if the file has an ACL, or
+     a space (&#x2018; &#x2019;) if it does not.  The <b>ls</b> utility does not show the actual
+     ACL unless the <b>-e</b> option is used in conjunction with the <b>-l</b> option.
+
+<a name="ENVIRONMENT"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>ENVIRONMENT</b>
+</span>
+     The following environment variables affect the execution of <b>ls</b>:
+
+     BLOCKSIZE           If this is set, its value, rounded up to 512 or down
+                         to a multiple of 512, will be used as the block size
+                         in bytes by the <b>-l</b> and <b>-s</b> options.  See <b>The</b> <b>Long</b>
+                         <b>Format</b> subsection for more information.
+
+     CLICOLOR            Use ANSI color sequences to distinguish file types.
+                         See LSCOLORS below.  In addition to the file types
+                         mentioned in the <b>-F</b> option some extra attributes
+                         (setuid bit set, etc.) are also displayed.  The
+                         colorization is dependent on a terminal type with the
+                         proper termcap(5)</a> capabilities.  The default &#x201c;cons25&#x201d;
+                         console has the proper capabilities, but to display
+                         the colors in an xterm(1)</a>, for example, the TERM
+                         variable must be set to &#x201c;xterm-color&#x201d;.  Other
+                         terminal types may require similar adjustments.
+                         Colorization is silently disabled if the output is
+                         not directed to a terminal unless the CLICOLOR_FORCE
+                         variable is defined or <b>--color</b> is set to &#x201c;always&#x201d;.
+
+     CLICOLOR_FORCE      Color sequences are normally disabled if the output
+                         is not directed to a terminal.  This can be
+                         overridden by setting this variable.  The TERM
+                         variable still needs to reference a color capable
+                         terminal however otherwise it is not possible to
+                         determine which color sequences to use.
+
+     COLORTERM           See description for CLICOLOR above.
+
+     COLUMNS             If this variable contains a string representing a
+                         decimal integer, it is used as the column position
+                         width for displaying multiple-text-column output.
+                         The <b>ls</b> utility calculates how many pathname text
+                         columns to display based on the width provided.  (See
+                         <b>-C</b> and <b>-x</b>.)
+
+     LANG                The locale to use when determining the order of day
+                         and month in the long <b>-l</b> format output.  See
+                         <a href="/Dash/dash-man-page/load?query=environ(7)">environ(7)</a> for more information.
+
+     LSCOLORS            The value of this variable describes what color to
+                         use for which attribute when colors are enabled with
+                         CLICOLOR or COLORTERM.  This string is a
+                         concatenation of pairs of the format <b>fb</b>, where <b>f</b> is
+                         the foreground color and <b>b</b> is the background color.
+
+                         The color designators are as follows:
+
+                               <b>a</b>     black
+                               <b>b</b>     red
+                               <b>c</b>     green
+                               <b>d</b>     brown
+                               <b>e</b>     blue
+                               <b>f</b>     magenta
+                               <b>g</b>     cyan
+                               <b>h</b>     light grey
+                               <b>A</b>     bold black, usually shows up as dark grey
+                               <b>B</b>     bold red
+                               <b>C</b>     bold green
+                               <b>D</b>     bold brown, usually shows up as yellow
+                               <b>E</b>     bold blue
+                               <b>F</b>     bold magenta
+                               <b>G</b>     bold cyan
+                               <b>H</b>     bold light grey; looks like bright white
+                               <b>x</b>     default foreground or background
+
+                         Note that the above are standard ANSI colors.  The
+                         actual display may differ depending on the color
+                         capabilities of the terminal in use.
+
+                         The order of the attributes are as follows:
+
+                               1.   directory
+                               2.   symbolic link
+                               3.   socket
+                               4.   pipe
+                               5.   executable
+                               6.   block special
+                               7.   character special
+                               8.   executable with setuid bit set
+                               9.   executable with setgid bit set
+                               10.  directory writable to others, with sticky
+                                    bit
+                               11.  directory writable to others, without
+                                    sticky bit
+                               12.  dataless file
+
+                         The default is &quot;exfxcxdxbxegedabagacadah&quot;, i.e., blue
+                         foreground and default background for regular
+                         directories, black foreground and red background for
+                         setuid executables, etc.
+
+     LS_COLWIDTHS        If this variable is set, it is considered to be a
+                         colon-delimited list of minimum column widths.
+                         Unreasonable and insufficient widths are ignored
+                         (thus zero signifies a dynamically sized column).
+                         Not all columns have changeable widths.  The fields
+                         are, in order: inode, block count, number of links,
+                         user name, group name, flags, file size, file name.
+
+     LS_SAMESORT         If this variable is set, the <b>-t</b> option sorts the
+                         names of files with the same modification timestamp
+                         in the same sense as the time sort.  See the
+                         description of the <b>-t</b> option for more details.
+
+     TERM                The CLICOLOR and COLORTERM functionality depends on a
+                         terminal type with color capabilities.
+
+     TZ                  The timezone to use when displaying dates.  See
+                         <a href="/Dash/dash-man-page/load?query=environ(7)">environ(7)</a> for more information.
+
+<a name="EXIT STATUS"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>EXIT STATUS</b>
+</span>
+     The <b>ls</b> utility exits&#xa0;0 on success, and&#xa0;&gt;0 if an error occurs.
+
+<a name="EXAMPLES"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>EXAMPLES</b>
+</span>
+     List the contents of the current working directory in long format:
+
+           $ ls -l
+
+     In addition to listing the contents of the current working directory in
+     long format, show inode numbers, file flags (see <a href="/Dash/dash-man-page/load?query=chflags(1)">chflags(1)</a>), and suffix
+     each filename with a symbol representing its file type:
+
+           $ ls -lioF
+
+     List the files in <b>/var/log</b>, sorting the output such that the most
+     recently modified entries are printed first:
+
+           $ ls -lt /var/log
+
+<a name="COMPATIBILITY"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>COMPATIBILITY</b>
+</span>
+     The group field is now automatically included in the long listing for
+     files in order to be compatible with the IEEE Std 1003.2 (&#x201c;POSIX.2&#x201d;)
+     specification.
+
+<a name="LEGACY DESCRIPTION"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>LEGACY DESCRIPTION</b>
+</span>
+     In legacy mode, the <b>-f</b> option does not turn on the <b>-a</b> option and the <b>-g</b>,
+     <b>-n</b>, and <b>-o</b> options do not turn on the <b>-l</b> option.
+
+     Also, the <b>-o</b> option causes the file flags to be included in a long (-l)
+     output; there is no <b>-O</b> option.
+
+     When <b>-H</b> is specified (and not overridden by <b>-L</b> or <b>-P</b>) and a file argument
+     is a symlink that resolves to a non-directory file, the output will
+     reflect the nature of the link, rather than that of the file.  In legacy
+     operation, the output will describe the file.
+
+     For more information about legacy mode, see <a href="/Dash/dash-man-page/load?query=compat(5)">compat(5)</a>.
+
+<a name="SEE ALSO"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>SEE ALSO</b>
+</span>
+     <a href="/Dash/dash-man-page/load?query=chflags(1)">chflags(1)</a>, <a href="/Dash/dash-man-page/load?query=chmod(1)">chmod(1)</a>, <a href="/Dash/dash-man-page/load?query=sort(1)">sort(1)</a>, xterm(1)</a>, <a href="/Dash/dash-man-page/load?query=localeconv(3)">localeconv(3)</a>, <a href="/Dash/dash-man-page/load?query=strftime(3)">strftime(3)</a>,
+     <a href="/Dash/dash-man-page/load?query=strmode(3)">strmode(3)</a>, <a href="/Dash/dash-man-page/load?query=compat(5)">compat(5)</a>, termcap(5)</a>, <a href="/Dash/dash-man-page/load?query=sticky(7)">sticky(7)</a>, <a href="/Dash/dash-man-page/load?query=symlink(7)">symlink(7)</a>
+
+<a name="STANDARDS"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>STANDARDS</b>
+</span>
+     With the exception of options <b>-g</b>, <b>-n</b> and <b>-o</b>, the <b>ls</b> utility conforms to
+     IEEE Std 1003.1-2001 (&#x201c;POSIX.1&#x201d;) and IEEE Std 1003.1-2008 (&#x201c;POSIX.1&#x201d;).
+     The options <b>-B</b>, <b>-D</b>, <b>-G</b>, <b>-I</b>, <b>-T</b>, <b>-U</b>, <b>-W</b>, <b>-Z</b>, <b>-b</b>, <b>-h</b>, <b>-w</b>, <b>-y</b> and <b>-</b>, are
+     non-standard extensions.
+
+     The ACL support is compatible with IEEE Std&#xa0;1003.2c (&#x201c;POSIX.2c&#x201d;) Draft&#xa0;17
+     (withdrawn).
+
+<a name="HISTORY"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>HISTORY</b>
+</span>
+     An <b>ls</b> command appeared in Version&#xa0;1 AT&amp;T UNIX.
+
+<a name="BUGS"></a><span style='font-size:16px; line-height:35px; color:#F14E32; margin-top:20px;'><b>BUGS</b>
+</span>
+     To maintain backward compatibility, the relationships between the many
+     options are quite complex.
+
+     The exception mentioned in the <b>-s</b> option description might be a feature
+     that was based on the fact that single-column output usually goes to
+     something other than a terminal.  It is debatable whether this is a
+     design bug.
+
+     IEEE Std 1003.2 (&#x201c;POSIX.2&#x201d;) mandates opposite sort orders for files with
+     the same timestamp when sorting with the <b>-t</b> option.
+
+macOS 15.8                      August 31, 2020                     macOS 15.8
+</div></div></font></pre>
+</body></html>

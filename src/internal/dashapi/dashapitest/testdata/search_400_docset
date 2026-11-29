@@ -1,0 +1,2 @@
+400 text/html; charset=utf-8
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>HTTP Error 400</title></head><body><h1>HTTP Error 400: Docset with identifier 'nosuchid' not found. Please get docset identifiers using /docsets/list</h1><h3></h3></body></html>
