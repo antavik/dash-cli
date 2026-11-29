@@ -451,7 +451,7 @@ func handle[In any, O interface{ WithError(*dashapi.Error) O }](cfg Config, call
    - `IsError = err != nil`
    - one text block: `render.JSON(out)` or `render.Markdown(out, err)`
    - `StructuredContent = json.RawMessage(render.JSON(out))`, on success and on error
-6. `context.Canceled` is returned as a Go error. A panic becomes a generic IsError result, and the stack goes to stderr.
+6. `context.Canceled` is returned as a Go error. A panic becomes a generic IsError result, and the stack goes to `Config.Logger` (stderr under `dash-cli mcp`; nil discards).
 
 For a failure in steps 2 or 3, `out` is the zero value of `O` with `WithError` applied, so every error has the full shape.
 
@@ -471,7 +471,7 @@ For a failure in steps 2 or 3, `out` is the zero value of `O` with `WithError` a
 | New params and keys | — | `format`, `offset`; `truncated`, `total`, `warning`, `next_offset` | ✅ additive |
 | Dash `message` and "Nothing found…" | in `error` | in `warning` | ⚠️ semantic change (approved) |
 | Failures | `error` field, `isError` never set, FTS returns `false` | `error` field **and** `isError: true` on every failure | ⚠️ stricter signal |
-| Bad argument types | pydantic validation error | `InvalidInput` with the `error` key | ✅ same class, different text |
+| Bad argument types | pydantic validation error; lax mode accepts `"10"`, `"false"` and `10.0` | `InvalidInput` with the `error` key; strict JSON types, so string-encoded numbers and booleans and floats for ints are rejected | ⚠️ stricter (migration guide, T4.1) |
 | `load_url` accepted | any string starting with `http://127.0.0.1`; that URL's port is dialed | literal loopback hosts and the `/Dash/` allowlist only; that URL's port is dialed too, because only `load_url`s carry the doc server's port (§7.1) | ⚠️ stricter than Python (security fix); wider than v7.2 (§10.2) |
 | Page fetch | no discovery: the `load_url` is fetched directly | discovery (and, if needed, launch and setup) runs first | ⚠️ more side effects; user's choice (§10.2) |
 | `max_results` | passes Dash's `max_results + 1` entries through | at most `max_results` | ⚠️ fix |
