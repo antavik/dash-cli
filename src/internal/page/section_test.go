@@ -336,7 +336,7 @@ func TestExtractSection(t *testing.T) {
 			if tt.root != "" && (got.Type != html.ElementNode || got.Data != tt.root) {
 				t.Errorf("ExtractSection(%q) returned <%s> (node type %d), want <%s>", tt.anchor, got.Data, got.Type, tt.root)
 			}
-			if tt.wantID != "" && testFind(got, func(n *html.Node) bool { return testAttr(n, "id") == tt.wantID }) == nil {
+			if tt.wantID != "" && findElement(got, func(n *html.Node) bool { return attr(n, "id") == tt.wantID }) == nil {
 				t.Errorf("ExtractSection(%q) has no element with id %q", tt.anchor, tt.wantID)
 			}
 			text := testText(got)
@@ -351,7 +351,7 @@ func TestExtractSection(t *testing.T) {
 				}
 			}
 			for _, name := range tt.noElems {
-				if testFind(got, func(n *html.Node) bool { return n.Data == name }) != nil {
+				if findElement(got, func(n *html.Node) bool { return n.Data == name }) != nil {
 					t.Errorf("ExtractSection(%q) still contains a <%s> element", tt.anchor, name)
 				}
 			}
@@ -402,7 +402,7 @@ func TestParseFragmentThenExtractSection(t *testing.T) {
 			if tt.root != "" && (got.Type != html.ElementNode || got.Data != tt.root) {
 				t.Errorf("ExtractSection(%q) returned <%s>, want <%s>", anchor, got.Data, tt.root)
 			}
-			if testFind(got, func(n *html.Node) bool { return testAttr(n, "id") == tt.wantID }) == nil {
+			if findElement(got, func(n *html.Node) bool { return attr(n, "id") == tt.wantID }) == nil {
 				t.Errorf("ExtractSection(%q) has no element with id %q", anchor, tt.wantID)
 			}
 			text := testText(got)
@@ -443,26 +443,4 @@ func testText(n *html.Node) string {
 	}
 	walk(n)
 	return b.String()
-}
-
-// testFind returns the first element at or under n that matches, or nil.
-func testFind(n *html.Node, match func(*html.Node) bool) *html.Node {
-	if n.Type == html.ElementNode && match(n) {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := testFind(c, match); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-func testAttr(n *html.Node, key string) string {
-	for _, a := range n.Attr {
-		if a.Namespace == "" && a.Key == key {
-			return a.Val
-		}
-	}
-	return ""
 }

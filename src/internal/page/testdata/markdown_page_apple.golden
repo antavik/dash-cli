@@ -1,0 +1,27 @@
+# Type Alias CGFloat
+
+Language
+
+- Objective-C
+
+SDKs
+
+- iOS
+- iPadOS
+- Mac Catalyst
+- macOS
+- tvOS
+- visionOS
+- watchOS
+
+Framework
+
+- Core Foundation
+
+The basic type for all floating-point values.
+
+## Declaration
+
+```
+typedef double CGFloat;
+```

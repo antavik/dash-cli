@@ -588,16 +588,21 @@ Run "dash-cli help <command>" for command details.
 2. **`ExtractSection(doc, anchor)`** tries these rules in order:
    1. find by `id` anywhere in the document first, then by `<a name>` (an `id` wins, as in a browser's fragment lookup);
    2. **heading** → the heading plus following siblings up to the next heading of the same or higher level;
-   3. **thin** element (`a`, `span`): if its **next element sibling** is a heading, apply rule 2 to that heading; otherwise walk up to the nearest `div|section|article|li`, and fall back to rule 5 if there is none;
+   3. **thin** element (`a`, `span`): if the first sibling after it that is not whitespace, a comment or an empty thin element (a run of `dashAnchor`s) is a heading, apply rule 2 to that heading; otherwise walk up to the nearest `div|section|article|li`, and fall back to rule 5 if there is none;
    4. **any other element** (not a heading, not thin) → the element itself, e.g. `div`, `section`, `p`, `dl`, `details` (Python parity);
    5. **fallback** → remove `nav, aside, header, footer` and return `body`.
-3. **`ToMarkdown(node)`:** html-to-markdown v2 `ConvertNode` with the table plugin. Images are dropped and links kept.
+3. **`ToMarkdown(node)`:** html-to-markdown v2 `ConvertNode` with the table plugin. Images are dropped and links kept. Choices made on purpose, each pinned by a `TestToMarkdown` row:
+   - **Empty links are not rendered.** The commonmark plugin is built with `LinkEmptyHrefBehavior` and `LinkEmptyContentBehavior` set to `Skip`. An `<a>` with no `href` (the `dashAnchor` that Dash docset generators put before every entry, or `<a name>`) renders as its text only, and a link left empty once its image is dropped disappears. The library default renders both as `[]()` (or `[](big.png)`). Python's html2text writes nothing for them either.
+   - **Smart escaping stays on.** Prose gets backslashes before Markdown characters, so `requires_grad` comes out as `requires\_grad` (html2text escapes fewer characters). `EscapeModeDisabled` is not used: the table plugin escapes a `|` inside a cell only through the escaping pass, so turning it off breaks every table whose cells contain `|` (union types, bitwise operators). Code blocks and inline code are verbatim.
+   - **`<` and `>` in prose become `&lt;` and `&gt;`.** The base plugin always does this (`Vec<T>` → `Vec&lt;T&gt;`); it is not configurable and it is the safer choice for MCP clients that render the Markdown as HTML. Code is not affected.
+   - **In-page `#id` links are kept** (html2text's default drops them). `ParseFragment` resolves a plain `#id`, so an agent can join the page's `load_url` with the fragment and load just that section. The cost is some noise, e.g. a `[¶](#pkg-overview "Go to Overview")` on every pkg.go.dev heading.
 4. **`Paginate(md, offset, maxBytes)`:**
    - Offsets are rune indexes into the full converted Markdown.
    - Take runes from `offset` while their UTF-8 length stays within `maxBytes`. If the rest of the text fits, it is the last chunk: `next_offset` is null.
    - Otherwise cut at the last blank line in the chunk, else at the last newline, else at the rune boundary. A blank-line or newline cut is used only if it keeps at least half of the chunk.
    - `next_offset > offset` always. Joining all chunks gives back the source exactly.
    - `offset ≥ len` → empty content and `truncated=false`. A negative offset is rejected earlier by the Service; `Paginate` itself returns a plain error for it.
+   - `maxBytes < 1` is a plain error too. The Service never passes one: `LoadPage` rejects a `load_url` whose envelope uses up the page budget (§11).
 
    A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call re-fetches and re-converts the page; the server keeps no paging state.
 
@@ -643,7 +648,7 @@ A trailing `/` is allowed.
 - **Lists:** `Truncate[T](items, perCopyBudget − envelope)`.
   - Docsets report truncation through `truncated` and `total`.
   - Search also adds a `warning`.
-- **Pages:** `Paginate(content, offset, (perCopyBudget − envelope) * 4)`, measured in raw bytes of content.
+- **Pages:** `Paginate(content, offset, (perCopyBudget − envelope) * 4)`, measured in raw bytes of content. The envelope echoes the `load_url`, and phase 1 accepts any query string (§10.2), so a very long `load_url` can leave no room for content. When `(perCopyBudget − envelope) * 4 < 1`, `LoadPage` returns `InvalidInput` with `HintUseSearchURL` before discovery, with no request, instead of letting `Paginate` fail as an internal error.
 - **The format doesn't change the budget.** Truncation is decided on the data, before rendering.
 
 ## 12. Cross-cutting

@@ -1,0 +1,6 @@
+# Python print dashclispike
+
+```
+def foo():
+    print('Hello world!")
+```
