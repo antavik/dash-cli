@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.1** (review round 3 applied, plus a 60 s health-check cache; see §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.2** (review round 3, a 60 s health-check cache, and the implementation plan moved to its own file; see §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -153,13 +153,13 @@ flowchart LR
 - `render` imports `dash` and `dashapi` (types only).
 - `mcpserver` imports `dash`, `dashapi`, `render` and the SDK.
 - `cmd` imports `config`, `dash`, `dashapi` and `render`.
-- `cmd/<name>` imports `cmd`, `config` and `dash`. `cmd/mcp` also imports `mcpserver`, `render` and the SDK. `cmd/skill` also imports `skills`.
+- `cmd/<name>` imports `cmd`, `config`, `dash` and `render`. `cmd/mcp` also imports `mcpserver` and the SDK. `cmd/skill` also imports `skills`.
 - `main` imports `cmd`, `config`, `dashapi` and the command packages for their side effects.
 - **`dashapitest` may be imported only from `_test.go` files.** `make lint` checks it: `test -z "$(go list -deps ./src | grep dashapitest)"`.
 
 **Runtime dependencies:** go-sdk (with `google/jsonschema-go`, which it already requires), x/net, html-to-markdown/v2 (with the table plugin).
 **Test dependency:** `rogpeppe/go-internal/testscript`.
-**The main agent adds each one at the start of the milestone that first imports it** (§16), so `go mod tidy -diff` in `make lint` stays clean.
+**The main agent adds each one in the milestone that first imports it** (see the implementation plan), so `go mod tidy -diff` in `make lint` stays clean.
 
 ## 5. Core types
 
@@ -171,7 +171,7 @@ flowchart LR
 // Every other file covers one endpoint and is named after its path, e.g. docsets_list.go for GET /docsets/list.
 type Client struct{ base url.URL; hc *http.Client }
 func New(base url.URL, rt http.RoundTripper) *Client // always wraps rt in the policy client (§7.1)
-func (c *Client) get(ctx context.Context, path string, q url.Values, limit int64) (*http.Response, []byte, error)
+func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) // body of a 200; otherwise classify's *Error
 func Printable(s string) string // replaces control and bidi runes with '?'; keeps '\n' and '\t' (§12)
 
 // health.go
@@ -352,7 +352,7 @@ Adding a Dash endpoint means adding one file here, one fixture in `dashapitest/t
 
 ### 7.2 Error table (`classify` in `client.go`)
 
-`classify(op, resp, err)` is the only place that matches status codes or body text. It is table-tested against fixtures **captured from a real Dash** in M0. The trial-expired body is synthetic: Python's literal "API access blocked due to Dash trial expiration".
+`classify(op, status, body, err)` is the only place that matches status codes or body text. It is table-tested against fixtures **captured from a real Dash** in M0. The trial-expired body is synthetic: Python's literal "API access blocked due to Dash trial expiration".
 
 | Trigger | Kind | Exit | Hint |
 |---|---|---|---|
@@ -381,7 +381,7 @@ All rows set IsError in MCP. An invalid `-api-url`, `-format` or `-timeout` is a
 
 ```go
 // internal/mcpserver/server.go
-type Config struct { DefaultFormat render.Format; ReadOnly bool; Version string }
+type Config struct { DefaultFormat render.Format; ReadOnly bool; Version string; Logger *slog.Logger }
 func Run(ctx context.Context, svc *dash.Service, cfg Config, t mcp.Transport) error // registers the four tools, srv.Run(ctx, t)
 
 // src/cmd/mcp/mcp.go: the Action
@@ -539,7 +539,7 @@ Run "dash-cli help <command>" for command details.
   - `Register`, `Lookup`, `All`
   - `IO{In, Out, Err}`
   - `Action func(context.Context, config.Config, IO) error`
-- **`cmd.WithService(fn func(ctx context.Context, svc *dash.Service, f render.Format, io IO) error) Action`** is our counterpart of `WithClient`. It:
+- **`cmd.WithService(fn func(ctx context.Context, svc *dash.Service, f render.Format, stdio IO) error) Action`** is our counterpart of `WithClient`. It:
   - checks `-timeout > 0` and parses `-format`;
   - builds `dash.Options` from `config.Config`, choosing the Runner per GOOS, and calls `dash.New`;
   - reports any of those failures as a usage error (exit 2, nothing on stdout);
@@ -592,7 +592,7 @@ Run "dash-cli help <command>" for command details.
 
 ### 10.2 `load_url` policy (`dash/urlpolicy.go`, security-critical)
 
-**Phase 1: static check, before any discovery or side effect.** `Check(raw) (checkedPath, error)`. All path rules apply to the **decoded** `u.Path`.
+**Phase 1: static check, before any discovery or side effect.** `Check(raw) (checkedPath, rawQuery string, err error)`. All path rules apply to the **decoded** `u.Path`.
 
 The URL itself:
 - `url.Parse` succeeds; scheme is `http`; `User == nil`; `Opaque == ""`.
@@ -614,7 +614,7 @@ A trailing `/` is allowed.
 - Seeds: every case above, plus `/Dash/../docsets/enable_fts`, `/Dash/%2e%2e/…`, `/Dash/..%2F…`, `/Dash/%252e%252e/…`, `/Dash/%c0%ae%c0%ae/…` and backslash variants.
 - Invariant: for an accepted URL, the rebuilt path, after decoding and dot-segment removal, equals `checkedPath` and keeps the allowlist prefix. The host and port equal the base's.
 
-**M0 gate:** every captured `load_url` passes the path rules, and Dash serves the URL after Go has re-escaped it (0.3 step 9). This covers docsets, Apple API Reference, snippets, cheat sheets, user-contributed docsets, a trailing slash and encoded characters.
+**M0 gate:** every captured `load_url` passes the path rules, and Dash serves the URL after Go has re-escaped it (plan task T0.3, step 9). This covers docsets, Apple API Reference, snippets, cheat sheets, user-contributed docsets, a trailing slash and encoded characters.
 
 ## 11. Response budgets (`dash/budget.go`)
 
@@ -652,7 +652,7 @@ A trailing `/` is allowed.
 
 ### 14.1 Test levels
 
-The test cases themselves are listed per step in §16. Each behaviour has **one owning level**; other levels only check their own wiring.
+The test cases themselves are listed per task in the implementation plan. Each behaviour has **one owning level**; other levels only check their own wiring.
 
 | Level | Owns | How |
 |---|---|---|
@@ -662,7 +662,7 @@ The test cases themselves are listed per step in §16. Each behaviour has **one 
 | MCP (`mcpserver`) | argument decoding, format selection, the result envelope, Python parity | `mcp.NewInMemoryTransports()` + `mcp.Client` |
 | CLI (`cmd`, `main`) | flag parsing, `Emit`, `WithService`, exit codes | parse table in `main_test.go`, one action test per command |
 | Regression (testscript) | the built binary as a black box, both surfaces | `src/testdata/script/*.txtar` |
-| Live (opt-in) | real Dash | `//go:build integration` tests and a manual checklist (§16.5) |
+| Live (opt-in) | real Dash | `//go:build integration` tests and a manual checklist (plan tasks T4.2, T4.3) |
 
 ### 14.2 Test infrastructure and the TDD workflow
 
@@ -693,7 +693,7 @@ The test cases themselves are listed per step in §16. Each behaviour has **one 
   | `test` | `**/*_test.go` (including the testscript harness), `**/testdata/**` (including txtar scripts) |
   | `make` | everything else in a task's file list |
   | main agent | `go.mod`/`go.sum`, file moves, git, fixture capture and conversion |
-- **Task parallelism:** two tasks run in parallel only when neither package imports the other. That gives two pairs, marked ∥ in §16: `dashapi` endpoints ∥ `page`, and `mcpserver` ∥ `cmd`. Everything else runs in order.
+- **Task parallelism:** two tasks run in parallel only when neither package imports the other. That gives two pairs, marked ∥ in the plan: `dashapi` endpoints ∥ `page`, and `mcpserver` ∥ `cmd`. Everything else runs in order.
 
 ### 14.3 Tooling and CI (as in glinet-cli)
 
@@ -755,7 +755,7 @@ Clients without a shell use MCP.
 | # | Item | Resolution path |
 |---|---|---|
 | Q3 | Dash errors have no machine-readable codes | fixtures in M0; ask Kapeli for an `error_code` |
-| Q4 | SDK facts the design relies on: a raw `AddTool` result passes `StructuredContent` and `IsError` through unchanged; `jsonschema.For` output for pointer and slice fields; the SDK client fails on a non-JSON stdout line | M0 spike (0.3 step 13) |
+| Q4 | SDK facts the design relies on: a raw `AddTool` result passes `StructuredContent` and `IsError` through unchanged; `jsonschema.For` output for pointer and slice fields; the SDK client fails on a non-JSON stdout line | M0 spike (plan task T0.3, step 14) |
 | Q5 | Does a running Dash pick up `defaults write` live? | M0; the message covers the restart case |
 | Q8 | Which result copy the client counts toward its output limit | not blocking: the halved budget is safe either way. Check with Claude Code and Claude Desktop in M4; it can only loosen the budget |
 | Q9 | Does Dash resolve `..`, `%2e%2e`, `%252e%252e`, `%c0%ae`? | M0 curl probes (phase 1 rejects them all regardless) |
@@ -770,7 +770,7 @@ Clients without a shell use MCP.
 
 ## 16. Implementation plan
 
-### 16.0 Overview
+The step-by-step plan lives in its own file: [`2026-11-29-dash-cli-implementation-plan.md`](2026-11-29-dash-cli-implementation-plan.md). It splits the work into tasks for the `test` and `make` agents. Each task lists its files, acceptance criteria and test cases (unit, regression and integration), and the contracts it shares with other tasks. Task IDs such as T0.3 and T2.1c refer to that file.
 
 | M | Deliverable | Deps added (main agent) | Exit criteria |
 |---|---|---|---|
@@ -780,361 +780,7 @@ Clients without a shell use MCP.
 | M3 | `mcpserver`, `cmd`, commands, regression scripts, skill | go-sdk | all suites and scripts pass; coverage ≥ 85% |
 | M4 | Release, README, migration guide, live integration | — | integration tests and the manual checklist pass on the Mac; release published |
 
-The order is strict: M0 → M1 → M2 → M3 → M4.
-
-**How to read the steps:**
-
-- **Owner:** `main` is the main agent, `test` and `make` are the subagents. A **TDD step** works like this:
-  1. `test` writes the listed cases and confirms they fail (RED, with failure codes).
-  2. `make` implements until they pass (GREEN).
-  3. `check` and `simplify` review the result.
-- A step that covers several files of one package (endpoints, operations, tools, commands) is **one task**. The files stay separate; `make` writes the first file, runs its tests, then follows the same pattern for the rest.
-- **Baseline** (the "Verify" line of every TDD step) is scoped to the step's package:
-  `go test -race ./src/<pkg>/... && go vet ./src/<pkg>/... && gofmt -l src/<pkg> && golangci-lint run ./src/<pkg>/...`
-- **∥** marks the two pairs of steps that may run in parallel (§14.2).
-- **Coverage:** `make test` enforces the 85% floor from M0 onward.
-
-### 16.1 M0: skeleton, real-Dash spike, fixtures
-
-**0.1 Setup** (main)
-- Make the initial commit on `main` (the design doc only), after the user approves it.
-- From `~/Repos/dash-cli`, run `git worktree add -b feat/m0-skeleton feat-m0-skeleton main`.
-- `go mod init github.com/antavik/dash-cli`, then add `rogpeppe/go-internal` (testscript). Nothing else yet.
-
-**0.2 Skeleton** (TDD)
-- Files:
-  - `src/main.go` (no command imports yet; `exitCode`)
-  - `src/cmd/cmd.go`, `src/cmd/args.go`
-  - `src/internal/config/config.go`
-  - `src/internal/dashapi/errors.go`
-  - `src/internal/dashapi/docsets_list.go` and `search.go`, **public types only** (`Docset`, `SearchQuery`, `SearchResult`, `SearchResponse`); the methods come in 1.2
-  - `src/internal/dash/{types.go,runner.go}`
-  - `src/skills/embed.go` and a stub `src/skills/dash-docs/SKILL.md`
-  - `Makefile`, `.golangci.yml`, `.github/workflows/{ci.yml,pr-title.yml}`
-- Unit tests:
-  - `cmd/args_test.go`:
-    - flags before, after and between positional args;
-    - `--` ends flag parsing;
-    - an unknown flag is an error;
-    - `-d a,b -d c` gives `[a b c]`.
-  - `cmd/cmd_test.go`:
-    - `Register` panics on a duplicate name and on an empty name or a nil Parse;
-    - `All()` is sorted by name.
-  - `config/config_test.go`:
-    - `-api-url` defaults to `DASH_API_URL`;
-    - the flag overrides the env var;
-    - default values match §9.
-  - `dashapi/errors_test.go`:
-    - `ExitCode()` for each kind matches §9;
-    - `Text()` is `Msg` alone without a hint, and `Msg + " " + Hint` with one.
-  - `dash/types_test.go`:
-    - each Out type marshals optional fields as `null` and empty slices as `[]`;
-    - the JSON keys match the Python field names;
-    - `WithError` on a zero value gives non-nil slices and `Error` set to `Text()`.
-  - `dash/runner_test.go`:
-    - `ExecRunner{Open: "/bin/echo"}.Run(ctx, "open", "hi")` returns `hi\n` (output captured, nothing printed);
-    - a non-zero exit (`/usr/bin/false`) returns an error;
-    - an unknown name is rejected without running anything;
-    - `UnsupportedRunner` returns `Unavailable` with the `-api-url` hint.
-  - `src/main_test.go` (the tests register a fake command):
-    - `-version` prints the version;
-    - `help` lists every registered command;
-    - an unknown command, or no command at all, exits 2 with usage on stderr;
-    - `help <command>` and `<command> -h` print that command's usage and its own flags, but not other commands' flags;
-    - `exitCode` table: nil → 0; a usage error → 2; each `Kind` → its code; `context.Canceled` → 130; any other error → 1.
-- Verify: `make check` passes.
-
-**0.3 Real-Dash spike** (main, with the user present)
-- Some of these steps quit Dash, toggle its API setting, or enable full-text search on one docset (which starts indexing). They are only run with the user's consent, and every setting that can be restored is restored at the end.
-- **Preconditions:**
-  - macOS with Dash 8, either the direct download or Setapp (record which one);
-  - at least 2 docsets: one that supports FTS and one that doesn't;
-  - at least 1 snippet;
-  - the API server enabled.
-- **Steps.** Each `curl -sS -D -` result is saved, then converted to the fixture format (§14.2) under `src/internal/dashapi/dashapitest/testdata/`.
-  1. Record the environment:
-     - the Dash version;
-     - `defaults read com.kapeli.dashdoc DHAPIServerEnabled` (and the same for `com.kapeli.dash-setapp`): output and exit code;
-     - `defaults read com.kapeli.nonexistent X` and `open -g -j -b com.kapeli.nonexistent`: exit codes (the "Dash not installed" path, without changing anything).
-  2. `PORT=$(jq .port ~/Library/Application\ Support/Dash/.dash_api_server/status.json)`
-  3. `GET /health` → `health_200`. Settle the identity rule: which key or marker to require.
-  4. `GET /docsets/list` → `docsets_list_200`.
-  5. `GET /search` cases:
-
-     | Case | Fixture |
-     |---|---|
-     | a hit | `search_200` |
-     | a single-word miss (expect `[{}]`) | `search_empty` |
-     | a multi-word miss | `search_empty_multi` |
-     | an unknown identifier | `search_400_docset` |
-     | no docsets and `search_snippets=false` | `search_400_nodocsets` |
-     | any response that carries `message` | `search_message` |
-
-  6. `GET /docsets/enable_fts` cases:
-
-     | Case | Fixture |
-     |---|---|
-     | a valid docset (user picks which one) | `enable_fts_200` |
-     | an unknown docset | `enable_fts_404` (or 400) |
-     | an unsupported docset | `enable_fts_unsupported` (Q10) |
-
-  7. Take a `load_url` from search results for each page kind: a docset page, Apple API Reference, a snippet, a cheat sheet and a user-contributed docset.
-     - Save each page as `page_<kind>`.
-     - Save every URL in `load_urls.txt`.
-     - Request a missing page and save it as `page_404`.
-     - Note whether any Dash text field (notice, description, snippet) contains a newline.
-  8. Q9 probes: `/Dash/../health`, `/Dash/%2e%2e/health`, `/Dash/%252e%252e/health`, `/Dash/%c0%ae%c0%ae/health`. Record the status codes.
-  9. **URL gate.** For every URL in `load_urls.txt`, a few lines of Go in a scratch module (not in the repo) parse it, rebuild it from the decoded path the way §10.2 phase 2 does, and GET it. Each must return 200 with the same body as the original URL.
-  10. Quit and relaunch Dash.
-      - Record the new port, and whether `status.json` was removed while Dash was down.
-      - Check that the old `load_url` paths load against the new port (the rebuild assumption).
-      - Run `open -g -j -b com.kapeli.dashdoc` while Dash is running and record what happens.
-  11. Turn the API off in the Dash UI.
-      - Capture `status.json` (is it missing or stale?) and `/health`.
-      - Q5: run `defaults write com.kapeli.dashdoc DHAPIServerEnabled YES`, wait 5 s, check `/health`, and record whether Dash picked up the change live.
-      - Re-enable the API in the UI.
-  12. `trial_403` and `error_500` are synthetic. The first is built from Python's literal message.
-  13. **Python golden.** In a `dash-mcp-server` worktree at `origin/main` (record the commit SHA next to the golden):
-      - send `initialize`, `notifications/initialized` and `tools/list` to `uv run dash-mcp-server`, keeping stdin open until the answers arrive: `(cat rpc.jsonl; sleep 3) | uv run dash-mcp-server`;
-      - save the `tools/list` result to `src/internal/mcpserver/testdata/python_tools_list.json`.
-  14. **SDK spike (Q4)** in the scratch module:
-      - a raw `Server.AddTool` handler that returns IsError plus `StructuredContent` as `json.RawMessage` → the client receives both unchanged;
-      - `jsonschema.For` on an Out type → how pointer and slice fields appear;
-      - a server that prints one non-JSON line to stdout → the SDK client reports an error;
-      - which protocol version the SDK negotiates with Claude Code.
-- **Before committing:**
-  - Scrub personal data from the fixtures (user paths, private docset names).
-  - Write the answers to Q4, Q5, Q9 and Q10 into §15.
-  - Update the §7.2 triggers, the §6.1 identity rule and the §10.2 allowlist from what was found.
-
-**0.4 Fake Dash and test harness** (TDD)
-- Files:
-  - `make`: `dashapitest/{server.go,transport.go,fixtures.go}`
-  - `test`: the testscript harness in `src/main_test.go` (`TestMain`, `Setup` with `handlers.json`, `exits`; `mcpcall` is added in 3.5)
-- Unit tests in `dashapitest/dashapitest_test.go`:
-  - each fixture is served under its `"GET /path"` key, by the server and by the transport;
-  - an unknown route returns 404;
-  - a route overridden with another fixture serves that fixture;
-  - `Block` returns when the request context ends;
-  - `Requests()` lists the received requests in order;
-  - after `SetPort`, the transport answers on the new port and returns a dial error on the old one.
-- Regression script `src/testdata/script/help.txtar`:
-  - `help` and `-version`;
-  - `exits 2 dash-cli bogus`.
-- Verify: `make check` passes, including the `dashapitest` import check.
-
-**M0 exit:**
-- Fixtures committed.
-- The URL gate (0.3 step 9) passed for every captured URL.
-- `make check` passes on the Mac.
-
-### 16.2 M1: `dashapi` client and pure packages
-
-Main agent first: add x/net and html-to-markdown/v2.
-
-**1.1 `dashapi/client.go`** (TDD)
-- Tests in `client_test.go`:
-  - a 302 → `Failed`, and the redirect is not followed;
-  - a body of limit+1 → `Failed`;
-  - the default transport has `Proxy == nil`;
-  - a **real socket**: a closed `httptest.Server` → `Unavailable` (through the `*url.Error` that `net/http` wraps around the dial error);
-  - a context deadline → `Timeout`; `context.Canceled` is returned as is;
-  - **`classify` table:** one row per HTTP row in §7.2, using the M0 fixture bodies, checking kind and hint;
-  - the `Failed` message: status plus the body cut to 512 bytes, through `Printable`;
-  - `Printable`: C0/C1 controls and U+202E become `?`; `\n`, `\t`, CJK text and U+3000 are kept.
-
-**1.2 ∥ `dashapi` endpoint files** (TDD, one task; `health.go` first)
-
-| File | Test cases (`<file>_test.go`) |
-|---|---|
-| `health.go` | 200 with the expected key → ok. 200 with an extra key → ok. 200 without the key → not Dash. 500 → error |
-| `docsets_list.go` | 200 → parsed, names passed through `Printable`, `notice` null or a string. 404 → `Failed` with the "install docsets" hint. Malformed JSON → `Failed` |
-| `docsets_enable_fts.go` | 200 → ok. 404 and 400 → `Failed` with the "list docsets" hint. Unsupported docset → the Q10 result. The identifier is URL-encoded |
-| `search.go` | Exact query string (`search_snippets=true\|false`, identifiers passed verbatim). `[{}]` → `[]`. `message` → `Message`. Both 400 variants. Optional fields keep `null` |
-| `page.go` | Path and query sent to the base URL. 404 → `Failed` with the "stale" hint. 16 MiB limit |
-
-**1.3 ∥ `internal/page`** (TDD)
-- **`fragment`:** the 4 Python `TestParseFragment` cases ported (dash_ref, plain, none, empty), plus percent-decoding and a bad escape.
-- **`section`:**
-  - the 6 tests ported from Python;
-  - the heading rule (#32);
-  - a thin element just before a heading;
-  - `<a name>`;
-  - the fallback that strips nav, aside, header and footer.
-- **`markdown`:** tables kept, images dropped, links kept. Behavioural asserts first; `make` then creates the goldens with `-update`.
-- **`paginate`:**
-  - fits with no truncation;
-  - cuts at a blank line, then at a newline, then at a rune;
-  - a soft cut that would keep less than half the chunk is skipped;
-  - never splits a multibyte rune (CJK, emoji);
-  - `offset < 0` → error; `offset ≥ len` → empty;
-  - **round trip:** for three sample documents and three budgets (including the smallest, 4 bytes), paging until `next_offset` is null gives chunks that join back to the source, and every `next_offset` is greater than its `offset`.
-
-**1.4 `dash/urlpolicy.go` and `dash/budget.go`** (TDD)
-- **URL policy:**
-  - an accept/reject table, one row per §10.2 bullet;
-  - every URL in `load_urls.txt` is accepted;
-  - `FuzzCheck` with the §10.2 seeds and invariant.
-- **Budget:**
-  - `estimate`;
-  - `Truncate` with an exact fit, one item over, zero items, and an envelope larger than the budget (nothing kept, `truncated` set).
-
-**1.5 `internal/render`** (TDD)
-- One file per Out type, with behavioural asserts first and goldens after.
-- `ParseFormat`: `json`, `markdown`, `md`, `MD` and `Markdown` are accepted; `""` means unset; `yaml` is an error.
-- `render.JSON(out)`: compact, and `<T>` and `&` stay literal (`SetEscapeHTML(false)`).
-- `load_url` is byte-equal to the JSON value. Backtick fence length and padding.
-- Single-line fields: embedded newlines collapse to one space, and backticks are escaped.
-- Truncation header and footer. Warning line.
-- The error block, with and without a hint.
-
-**M1 exit:**
-- `go test -race ./src/internal/...` passes.
-- `make fuzz` (60 s of `FuzzCheck`) finds nothing.
-
-### 16.3 M2: Service
-
-**2.1 `dash/service.go` and `resolver.go`** (TDD)
-- `resolver_test.go` runs under `testing/synctest` with `dashapitest.NewTransport`. `FakeRunner` and `writeStatus` are helpers in the test file. Run with `-race`.
-- **Override:**
-  - a valid override works; `localhost` is normalized to `127.0.0.1`;
-  - invalid, non-loopback, and with a path → `New` returns an error;
-  - with an override there is no status read, no health request and no Runner call;
-  - a dial error → `Unavailable`, and the message names the URL.
-- **Probe:**
-  - status file + health ok → the request runs, with zero Runner calls;
-  - the port in `status.json` changes between two calls → the second call uses the new port, with zero Runner calls;
-  - a missing or corrupt status file, or a 200 without the identity key → the discovery cycle starts.
-- **Health cache:**
-  - two calls 10 s apart → one `/health` request;
-  - a third call 61 s after the health check → a second `/health` request;
-  - the port in `status.json` changes within the 60 s → the new port is health-checked;
-  - a request that fails (for example a search 400) clears the entry → the next call checks health again;
-  - **stale skip:** health cached, Dash goes away, the request gets a dial error → the entry is cleared and the operation runs once more: real health check, discovery cycle, success on the new port;
-  - the re-run happens only once: a second dial error → `Unavailable`;
-  - with an override the cache is never used (no health requests at all).
-- **`defaults read` parsing:** `YES`, `1`, `true` and `True\n` → enabled; `NO`, `0` and exit 1 (missing key) → disabled.
-- **Setup flow:**
-  - `defaults read` says disabled → `defaults write` on both bundles → `open` → poll → ok;
-  - `defaults read` says enabled → no write.
-- **Fail fast** (elapsed time in the bubble is 0):
-  - both opt-outs set;
-  - AutoSetup on, defaults say disabled, both `open` calls fail → prefs written, no poll;
-  - `-no-auto-launch` with prefs written → no poll, and the message says to start Dash;
-  - `UnsupportedRunner` → its error is returned.
-- **Latch:**
-  - the poll runs out at 15 s → `Unavailable`, latch tripped;
-  - a fail-fast failure also trips it;
-  - within 30 s: no Runner calls, but a Dash that appears (status file + health) is found;
-  - after 30 s the full cycle runs again.
-- **Deadlines:**
-  - `OpTimeout` shorter than the poll → `Timeout`, latch not tripped;
-  - a blocked request → `Timeout`;
-  - a real (not skipped) health check passes, then a dial error on the request → `Unavailable`, with no re-run;
-  - the caller cancels → `context.Canceled` is returned as is.
-- **Concurrency:**
-  - 10 concurrent calls with Dash down → `open` is called exactly once and every call succeeds;
-  - 10 concurrent calls with Dash up and no cache entry → every call succeeds (the cache has no data race under `-race`);
-  - cancelling the first caller during the poll doesn't fail the others.
-
-**2.2 The four operation files** (TDD, one task; `list_docsets.go` first)
-
-| File | Test cases (`<file>_test.go`) |
-|---|---|
-| `list_docsets.go` | `Total` and `truncated`. Slices never nil. On failure, `Error` = `Text()` and the shape is full |
-| `search.go` | Defaults (`true`, `100`). Blank query or identifiers and range errors → `InvalidInput`, with no HTTP request. Dash `message` → `warning`. "Nothing found…" only for a multi-word query with no results. Truncation warning |
-| `load_page.go` | **Invalid URL → `InvalidInput`, with no Runner calls and no HTTP requests.** Rebuilt to the resolved port. Section extraction. `offset` paging over the 120 KB fixture until `next_offset` is null. Negative offset → `InvalidInput`. Content passed through `Printable` |
-| `enable_fts.go` | `Result=true`. `Identifier` echoed. Blank identifier → `InvalidInput`. Error mapping |
-
-**M2 exit:** `go test -race ./src/internal/dash/...` passes.
-
-### 16.4 M3: front ends, regression suite, skill
-
-Main agent first: add go-sdk.
-
-**3.1 ∥ `mcpserver/server.go` and `result.go`** (TDD)
-- Tests in `server_test.go`, using a test-only tool where no real tool is needed:
-  - **argument decoding table:**
-    - absent arguments and `null` arguments → the call runs with a zero-value In;
-    - an unknown extra key is ignored;
-    - a wrong JSON type, non-object arguments, `50.5` and `1e3` for an int → IsError, `InvalidInput`, full-shape `structuredContent` with `error` set, and no call;
-  - **format:** the `format` param wins over the session default; `""` falls back to it; an invalid value → `InvalidInput` rendered as JSON, with no call;
-  - **envelope:** the text block equals `render.JSON(out)` or `render.Markdown(out, err)`; `structuredContent` equals `render.JSON(out)` on success and on error; `IsError` matches;
-  - **recover:** a call function that panics → a generic IsError result, the stack on stderr, and the next call still works;
-  - `Instructions` and `serverInfo.name` are set.
-
-**3.2 The four tool files** (TDD, one task; `list_installed_docsets.go` first)
-- `server_test.go`, **against the Python golden** (whitespace-normalized on both sides): tool names, params, required set, defaults and types, and the Python text as a description prefix.
-- Annotations follow the readOnly formula, and `DestructiveHint` is `false`.
-- Schema property names match the In struct's `json` tags, and schema defaults match the Service defaults.
-- Each Out type, as a success and as an error, validates against its output schema.
-- Per tool (`<file>_test.go`), against a Service on a `dashapitest` server:
-  - a call with only the required params succeeds and gets the Python defaults;
-  - one failing call → IsError, and `structuredContent.error` equals the Service's text.
-
-**3.3 ∥ `cmd/emit.go` and `cmd/service.go`** (TDD)
-- `Emit`: JSON and Markdown to `IO.Out` with one trailing newline; an error result is written and the error returned; `context.Canceled` writes nothing.
-- `WithService`:
-  - `-timeout 0` and negative, an invalid `-format`, an invalid `-api-url` → usage errors, and `fn` is not called;
-  - `ExecRunner` on darwin, `UnsupportedRunner` elsewhere;
-  - **the `ctx` passed to `fn` has no deadline**, whatever `-timeout` is.
-
-**3.4 The six command packages** (TDD, one task, after 3.2 and 3.3; `docsets` first, `mcp` last)
-- `make` also adds the six blank imports to `src/main.go`.
-- `src/main_test.go` **parse table** (`TestParseCommandLine`, glinet's pattern): for each command, valid argv, a missing argument, an extra argument and an unknown flag.
-- Per command (`<name>_test.go`): the action against `dashapitest.NewServer` via `cfg.APIURL`, with a buffer `IO`, one happy path.
-- `cmd/mcp`: over an `io.Pipe` with `-timeout 100ms`, two `tools/call` requests 300 ms apart both succeed.
-
-**3.5 Regression scripts** (`test` writes them and adds `mcpcall` to the harness; `make` fixes whatever fails)
-
-| Script | Scenarios |
-|---|---|
-| `help.txtar` | (from M0) plus `help search` and `search -h` |
-| `docsets.txtar` | JSON output matches the expected file. With `-v`, stdout is byte-identical and stderr gains log lines |
-| `search.txtar` | `-d` repeated and comma-separated, `-limit`, `-no-snippets`, flags placed between positional args |
-| `page.txtar` | The 120 KB page: follow `-offset` until `next_offset` is `null` |
-| `fts.txtar` | `enable` ok. Unknown identifier (`handlers.json` → the 404 fixture) → exit 1 |
-| `errors.txtar` | Exit 2 (bad usage, bad `-api-url`, `-timeout 0`). Exit 2 with an error result on stdout (blank query). Exit 3 (`-api-url http://127.0.0.1:1`). Exit 4 (`trial_403`). Exit 5 (`block` + `-timeout 1s`). Exit 1 (`error_500`). Each failure prints exactly one `dash-cli: …` line on stderr |
-| `formats.txtar` | `json` vs `md` output. `-f MD` is accepted. Invalid `-format` → exit 2 with empty stdout. JSON keeps `<` and `&` literal |
-| `mcp.txtar` | `mcpcall search_documentation …` → stdout equals the stdout of the same `dash-cli search` (G3), in `json` and with `-format markdown`. `! mcpcall` for a failing call. `exits 2 dash-cli mcp -format yaml` |
-| `skill.txtar` | Prints SKILL.md frontmatter |
-
-**3.6 SKILL.md and drift test** (TDD): the real SKILL.md replaces the stub; the drift test in `src/main_test.go` (§14.5).
-
-**M3 exit:** `make check` passes, with coverage at or above 85% and every regression script passing.
-
-### 16.5 M4: release and live integration
-
-**4.1 Release and docs** (make)
-- `dist` and `publish` Makefile targets and `.github/workflows/release.yml`, copied from glinet-cli and adapted (§14.4). README. Migration guide from `uvx dash-mcp-server`, built from the §8.4 table.
-- Verify: `make dist` builds the four archives and `checksums.txt`.
-
-**4.2 Automated integration tests** (test + make)
-- `//go:build integration`, run with `go test -tags integration ./src/...` on a Mac with Dash running and the API on. They use the real `status.json`, with auto-launch and auto-setup off, so they never change Dash's settings.
-- Tests:
-  - `ListDocsets` returns at least 1 docset;
-  - searching a known symbol in a known docset returns `load_url`s that pass `urlpolicy.Check`;
-  - `LoadPage` on every result of that search succeeds, the first page contains the symbol name, and paging ends with `next_offset == null`;
-  - `EnableFTS` runs only on a docset whose `full_text_search` is already `"enabled"` (a no-op); otherwise the test is skipped;
-  - an MCP session through the built binary (`mcp.CommandTransport`) returns `structuredContent` that decodes to the same value as the CLI JSON for the same search.
-
-**4.3 Manual live checklist** (main, with the user; record results in the release PR)
-
-| # | Step | Expected |
-|---|---|---|
-| a | Quit Dash, run `dash-cli docsets` | Dash launches in the background. Results arrive in under 15 s |
-| b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results, or the Q5 "restart Dash" message |
-| c | Quit Dash, run `dash-cli -no-auto-launch -no-auto-setup docsets` | Exit 3 in under 1 s. The message names the opt-outs |
-| d | `dash-cli mcp` session in a client; restart Dash between calls | The next call succeeds on the new port, and an old `load_url` still loads |
-| e | Claude Code: `claude mcp add dash-api -- dash-cli mcp -format markdown`, ask it to look up a symbol | Tools show up as `mcp__dash-api__*`. Markdown results. Paging works |
-| f | Claude Desktop with the same config | Same as (e). Note which result copy it shows and counts (Q8) |
-| g | Skill: `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent uses `dash-cli … -f md` and respects the exit codes |
-| h | Install the released archive through Homebrew, run `dash-cli -version` | It runs without a Gatekeeper prompt. The version equals the tag |
-
-**M4 exit:**
-- Integration tests pass.
-- The checklist is complete.
-- Release published.
+The order is strict: M0 → M1 → M2 → M3 → M4. If a spike result or a review changes the design, this document is updated first and the plan follows.
 
 ## 17. Review log
 
@@ -1145,7 +791,7 @@ Main agent first: add go-sdk.
 - Hand-written input schemas; no `format` default in the schema.
 - A stdlib-only fake package (avoids an import cycle); per-package goldens with `-update`.
 - glinet-cli conventions: one file per endpoint, operation and tool; one package per command; stdlib `flag`; testscript; Makefile with a coverage floor.
-- Test steps live in §16, not in a separate file.
+- Test steps are part of the implementation plan, not a separate test-plan file.
 - Q9 probes stay in M0.
 
 ### v6.1 → v7 (round 3: `review` skill → check + simplify, plus the author's own pass)
@@ -1179,4 +825,10 @@ Main agent first: add go-sdk.
 ### v7 → v7.1 (user request: cache health checks for one minute)
 - The probe skips `GET /health` when the same port passed it less than 60 s ago (§6.2). The status file is still read on every operation.
 - Because a skipped check can be stale, any failed request clears the entry, and a dial error after a skipped check re-runs the operation once from the probe. Without that re-run, the first call after Dash quits would fail instead of relaunching it.
-- Tests: the "Health cache" block in step 2.1; request recording in `dashapitest` (§14.2, step 0.4).
+- Tests: plan task T2.1d; request recording in `dashapitest` (§14.2, plan task T0.4).
+
+### v7.1 → v7.2 (user request: prepare the implementation plan)
+- §16 now holds only the milestone table. The steps moved to `2026-11-29-dash-cli-implementation-plan.md`, rewritten as task specs (files, acceptance criteria, test cases, shared contracts) for the `test` and `make` agents.
+- The plan splits two large steps so each task fits one sitting: the M0 skeleton became five package tasks, and the Service-plus-resolver step became four (override and probe; setup and launch; semaphore and latch; health cache).
+- One detail fixed while writing the tasks: `budget.go` uses its own JSON encoder, because `render` imports `dash` and `dash` can't import it back.
+- `check` reviewed the task split. Its findings changed four lines here so the design and the plan agree: the unexported `get` and `classify` signatures (§5.1, §7.2), `Check` returning the raw query (§10.2), `mcpserver.Config.Logger` (§8.1), and `render` in the command packages' imports (§4).
