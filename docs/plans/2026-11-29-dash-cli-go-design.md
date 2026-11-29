@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7** (review round 3 applied: plan defects fixed, machinery cut; see §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.1** (review round 3 applied, plus a 60 s health-check cache; see §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -42,7 +42,7 @@ It is **not a web server** and never listens on a socket. Its only network traff
 | G3 | One core, two front ends | MCP and CLI call the same `dash.Service` methods and render through the same `render` functions. For the same request and format, the MCP text block and CLI stdout carry the same text (the CLI adds one trailing newline) |
 | G4 | Secure by default | Loopback only. Two-phase `load_url` policy on the decoded path. No shell. Bounded responses. Text from Dash is sanitized |
 | G5 | Agent-friendly | Every error says what to do next. Stable exit codes. JSON or Markdown, chosen per request. Pages are paginated |
-| G6 | Fast and stateless | Cold start under 30 ms. Each operation is a status-file read, a health check and one request, the same as the Python server. Nothing is cached between operations |
+| G6 | Fast | Cold start under 30 ms. Each operation is a status-file read, a health check and one request, the same as the Python server. A successful health check is remembered for 60 s, so within an MCP session most calls are a status-file read plus one request. A CLI run is a new process and always does all three |
 | G7 | Testable and consistent with glinet-cli | The full suite runs without Dash, on Linux CI and on a Mac. Coverage stays at or above 85%. Fits the `test`/`make` agent file rules (§14.2) |
 
 **Non-goals:**
@@ -86,7 +86,7 @@ flowchart LR
     MCPS --> REND
     subgraph DASH["internal/dash: one file per operation"]
         SVC["Service<br/>list_docsets · search · load_page · enable_fts"]
-        RES["resolver<br/>probe · semaphore · latch"]
+        RES["resolver<br/>probe · health cache · semaphore · latch"]
         POL["urlpolicy (pure)"]
         RUN["Runner (exec seam)"]
         SVC --> RES & POL
@@ -232,7 +232,7 @@ func (r SearchResults) WithError(e *dashapi.Error) SearchResults // same for the
 
 ```go
 // service.go
-type Service struct { /* options, semaphore, latch */ }
+type Service struct { /* options, health cache, semaphore, latch */ }
 func New(opts Options) (*Service, error) // an error only for an invalid BaseURL
 
 // list_docsets.go · search.go · load_page.go · enable_fts.go — one operation per file:
@@ -271,11 +271,11 @@ The Service applies defaults and validates every input value:
 - `offset < 0`
 - the `load_url` policy
 
-Constants, not options: discovery wait 15 s, poll interval 200 ms, latch 30 s, health timeout 2 s, response budget 25,000 tokens (§11).
+Constants, not options: discovery wait 15 s, poll interval 200 ms, latch 30 s, health timeout 2 s, health cache 60 s, response budget 25,000 tokens (§11).
 
 ## 6. Discovery (`dash/resolver.go`)
 
-Every operation runs through `s.withDash(ctx, fn)`. It derives `opCtx` from `ctx` with the `OpTimeout` deadline, finds Dash, and calls `fn` with an immutable `*dashapi.Client` bound to the base URL it found. Nothing is cached between operations: Dash rewrites `status.json` whenever it starts, so reading it each time always gives the current port.
+Every operation runs through `s.withDash(ctx, fn)`. It derives `opCtx` from `ctx` with the `OpTimeout` deadline, finds Dash, and calls `fn` with an immutable `*dashapi.Client` bound to the base URL it found. The port is never cached: Dash rewrites `status.json` whenever it starts, so reading it each time always gives the current port. Only the result of the health check is remembered, for 60 s (§6.2).
 
 ### 6.1 Resolution
 
@@ -288,7 +288,7 @@ Every operation runs through `s.withDash(ctx, fn)`. It derives `opCtx` from `ctx
 
 ```mermaid
 flowchart TD
-    A["probe: read status.json → port, GET /health"] -- "200 + identity" --> OK[run the request]
+    A["probe: read status.json → port,<br/>GET /health unless this port passed it in the last 60 s"] -- "healthy" --> OK[run the request]
     A -- fails --> SEM["acquire semaphore (or give up when ctx ends)"]
     SEM --> A2[probe again] -- ok --> OK
     A2 -- fails --> L{latch tripped<br/>within 30s?}
@@ -308,7 +308,7 @@ flowchart TD
     P -- "15s passed" --> T
 ```
 
-- **Probe on every operation:** read the status file, then `GET /health` with a 2 s timeout. This is what the Python server does on every call.
+- **Probe on every operation:** read the status file, then `GET /health` with a 2 s timeout. The Python server does both on every call; we skip the health request when the same port passed it less than 60 s ago (§6.2).
 - **Poll only if an `open` exited 0.** If Dash isn't installed, or `-no-auto-launch` is set, the call fails at once, even when this cycle wrote prefs. In that case the message says the API was enabled in Dash's preferences and Dash must be started or restarted.
 - Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. On a Mac without Dash this leaves one small preference entry per bundle ID; the latch keeps it from repeating.
 - `defaults read`: a non-zero exit means disabled. Output `YES`, `1` or `true` (case-insensitive, trimmed) means enabled. Confirmed in M0.
@@ -322,7 +322,13 @@ flowchart TD
 
 - **One discovery cycle at a time:** the slow path is guarded by a semaphore, `chan struct{}` with capacity 1, taken with `select` on the channel and on `opCtx.Done()`. Each caller runs under its own context. If the caller holding the semaphore is cancelled, it releases it and the next caller probes again and carries on.
 - The latch is read and written only while holding the semaphore, so it needs no mutex.
-- **No retry and no cache.** If Dash dies between the health check and the request, the dial error becomes `Unavailable` and the next call rediscovers it.
+- **Health cache (60 s).** The Service remembers the last port that passed the health check and when. A small mutex guards these two fields and is never held across I/O.
+  - The probe skips `GET /health` when the port from `status.json` equals the remembered port and the check is less than 60 s old. The status file is still read on every operation, so a new port is always health-checked.
+  - Every successful health check, on the fast path or in the poll, refreshes the entry.
+  - **Any failed request clears the entry**, so the next operation checks health again.
+  - **One re-run after a stale skip.** If the health request was skipped and the request then fails with a dial error (Dash quit within the last minute), the Service clears the entry and runs the operation once more from the probe. That run does a real health check and, if needed, the discovery cycle. It happens at most once per operation.
+  - The cache lives in the process. It helps `dash-cli mcp`; a CLI command is a new process and always checks health.
+- **No other retry.** If Dash dies between a real health check and the request, the dial error becomes `Unavailable` and the next call rediscovers it.
 - **Deadline:** `opCtx` covers the probe, the discovery cycle and the request. When it expires, the result is `Timeout`. The poll stops at 15 s or at the deadline, whichever is first; only the 15 s case trips the latch.
 
 ## 7. Dash HTTP client (`internal/dashapi`)
@@ -636,7 +642,7 @@ A trailing `/` is allowed.
 | Injected URL that triggers launch or pref writes | phase 1 runs before discovery |
 | Command injection, PATH hijack | fixed argv, absolute binary paths, no shell |
 | Terminal or bidi injection from Dash text | `Printable` |
-| Another process on a stale port | health identity check on every operation (robustness only; any local process could fake it) |
+| Another process on a stale port | health identity check, at most 60 s old; any failed request clears it (robustness only; any local process could fake it) |
 | Memory exhaustion | `LimitReader(limit+1)`, pagination, fixed budget |
 | stdio stream corruption | forbidigo, IOTransport over `cmd.IO`, captured Runner output, `recover`, the `mcp.txtar` session |
 | Unexpected pref writes | at most once per latch window, WARN log, `-no-auto-setup`, honest annotations |
@@ -664,6 +670,7 @@ The test cases themselves are listed per step in §16. Each behaviour has **one 
   - `NewServer(t, handlers) *Server` starts a real `httptest` listener. `Server.URL` is used by command, MCP and regression tests.
   - `NewTransport(t, handlers) *Transport` is an in-memory `http.RoundTripper` for synctest Service tests. `Transport.SetPort(n)` sets the one port that answers; requests to any other port get a dial error (`&net.OpError{Op: "dial", …ECONNREFUSED}`). It must be created inside the synctest bubble.
   - Handlers are keyed by `"GET /docsets/list"`, the counterpart of glinet's `"module.function"`. A handler is a fixture name or `Block` (waits for the request context).
+  - Both record the requests they receive (`Requests()`), so tests can assert which calls were made and how many.
   - `DefaultHandlers()` returns the captured fixtures, embedded from `dashapitest/testdata`. It also serves one synthetic page of about 120 KB, generated in code, for pagination tests.
   - **Fixture file format:** line 1 is `<status> <content-type>`, the rest is the body. The main agent converts the curl captures to this format, so scrubbing a body can't break a `Content-Length`.
 - **testscript harness** (`src/main_test.go`, written by `test`):
@@ -909,6 +916,7 @@ The order is strict: M0 → M1 → M2 → M3 → M4.
   - an unknown route returns 404;
   - a route overridden with another fixture serves that fixture;
   - `Block` returns when the request context ends;
+  - `Requests()` lists the received requests in order;
   - after `SetPort`, the transport answers on the new port and returns a dial error on the old one.
 - Regression script `src/testdata/script/help.txtar`:
   - `help` and `-version`;
@@ -997,6 +1005,14 @@ Main agent first: add x/net and html-to-markdown/v2.
   - status file + health ok → the request runs, with zero Runner calls;
   - the port in `status.json` changes between two calls → the second call uses the new port, with zero Runner calls;
   - a missing or corrupt status file, or a 200 without the identity key → the discovery cycle starts.
+- **Health cache:**
+  - two calls 10 s apart → one `/health` request;
+  - a third call 61 s after the health check → a second `/health` request;
+  - the port in `status.json` changes within the 60 s → the new port is health-checked;
+  - a request that fails (for example a search 400) clears the entry → the next call checks health again;
+  - **stale skip:** health cached, Dash goes away, the request gets a dial error → the entry is cleared and the operation runs once more: real health check, discovery cycle, success on the new port;
+  - the re-run happens only once: a second dial error → `Unavailable`;
+  - with an override the cache is never used (no health requests at all).
 - **`defaults read` parsing:** `YES`, `1`, `true` and `True\n` → enabled; `NO`, `0` and exit 1 (missing key) → disabled.
 - **Setup flow:**
   - `defaults read` says disabled → `defaults write` on both bundles → `open` → poll → ok;
@@ -1014,10 +1030,11 @@ Main agent first: add x/net and html-to-markdown/v2.
 - **Deadlines:**
   - `OpTimeout` shorter than the poll → `Timeout`, latch not tripped;
   - a blocked request → `Timeout`;
-  - health ok, then a dial error on the request → `Unavailable`, with no retry;
+  - a real (not skipped) health check passes, then a dial error on the request → `Unavailable`, with no re-run;
   - the caller cancels → `context.Canceled` is returned as is.
 - **Concurrency:**
   - 10 concurrent calls with Dash down → `open` is called exactly once and every call succeeds;
+  - 10 concurrent calls with Dash up and no cache entry → every call succeeds (the cache has no data race under `-race`);
   - cancelling the first caller during the poll doesn't fail the others.
 
 **2.2 The four operation files** (TDD, one task; `list_docsets.go` first)
@@ -1158,3 +1175,8 @@ Main agent first: add go-sdk.
 - **Document:** the coverage map and the long history are gone; format rules are stated once.
 
 **Kept against simplify:** `ExecRunner` path fields and its test (check wanted the runner tested in M0); one action test per command (keeps coverage independent of testscript); the automated integration tests in 4.2.
+
+### v7 → v7.1 (user request: cache health checks for one minute)
+- The probe skips `GET /health` when the same port passed it less than 60 s ago (§6.2). The status file is still read on every operation.
+- Because a skipped check can be stale, any failed request clears the entry, and a dial error after a skipped check re-runs the operation once from the probe. Without that re-run, the first call after Dash quits would fail instead of relaunching it.
+- Tests: the "Health cache" block in step 2.1; request recording in `dashapitest` (§14.2, step 0.4).
