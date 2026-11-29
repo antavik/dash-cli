@@ -1,0 +1,8 @@
+/dash-cli
+/dist/
+/coverage.out
+
+# other
+.codegraph/
+.opencode/
+.claude/
