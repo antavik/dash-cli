@@ -256,7 +256,7 @@ type Options struct {
 // runner.go: stdlib-only signature
 type Runner interface { Run(ctx context.Context, name string, args ...string) (combinedOutput []byte, err error) }
 type ExecRunner struct{ Open, Defaults string } // absolute paths, /usr/bin/open and /usr/bin/defaults; name must be "open" or "defaults"
-type UnsupportedRunner struct{}                 // every Run → *dashapi.Error{Kind: Unavailable, Hint: hintSetAPIURL}
+type UnsupportedRunner struct{}                 // every Run → *dashapi.Error{Kind: Unavailable, Hint: dashapi.HintSetAPIURL}
 ```
 
 **Error contract of every operation:**

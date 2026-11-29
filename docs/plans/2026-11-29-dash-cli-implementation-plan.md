@@ -253,7 +253,7 @@ Worktree: `feat-m0-skeleton` (branch `feat/m0-skeleton`).
 - [ ] `RegisterFlags` defines `-format`, `-f` (same variable), `-timeout`, `-no-auto-launch`, `-no-auto-setup`, `-api-url`, `-v`.
 - [ ] Defaults: format `json`, timeout `30s`, booleans false, `-api-url` = `$DASH_API_URL` (empty when unset).
 - [ ] `-api-url X` on the command line overrides the environment variable.
-- [ ] `-f md` and `-format md` set the same field.
+- [ ] `-f markdown` and `-format markdown` set the same field.
 - [ ] The package imports nothing internal and does no validation.
 
 **Code context.** Mirror `~/Repos/glinet-cli/main/src/internal/config/config.go`:
