@@ -1,0 +1,53 @@
+# Help text, the version and the usage errors main handles itself. No call
+# reaches the fake Dash here. The command list grows with the commands, so
+# the help forms are compared with each other, not with a fixed copy.
+
+# Asked-for help goes to stdout and exits 0.
+exec dash-cli help
+stdout '^Usage: dash-cli \[flags\] <command>$'
+stdout '^Commands:$'
+stdout '^Environment:$'
+stdout '^  DASH_API_URL   Dash API base URL; skips discovery \(loopback only\)$'
+stdout '^  -version                    print version and exit$'
+stdout '^Run "dash-cli help <command>" for command details\.$'
+! stderr .
+cp stdout usage.txt
+
+exec dash-cli -h
+cmp stdout usage.txt
+! stderr .
+exec dash-cli -help
+cmp stdout usage.txt
+exec dash-cli --help
+cmp stdout usage.txt
+exec dash-cli help -h
+cmp stdout usage.txt
+
+# Version.
+exec dash-cli -version
+stdout '^dash-cli dev$'
+! stderr .
+
+# No command: the usage alone on stderr, nothing on stdout, exit 2.
+exits 2 dash-cli
+! stdout .
+cmp stderr usage.txt
+
+# Global flags alone are still no command.
+exits 2 dash-cli -v
+! stdout .
+cmp stderr usage.txt
+
+# Unknown command: the cause, then the usage, on stderr; exit 2.
+exits 2 dash-cli bogus
+! stdout .
+stderr '\Adash-cli: unknown command "bogus"\nUsage: dash-cli \[flags\] <command>\n'
+stderr '^Run "dash-cli help <command>" for command details\.$'
+exits 2 dash-cli help bogus
+! stdout .
+stderr '\Adash-cli: unknown command "bogus"\nUsage: dash-cli \[flags\] <command>\n'
+
+# Unknown global flag: the same shape.
+exits 2 dash-cli -bogus
+! stdout .
+stderr '\Adash-cli: flag provided but not defined: -bogus\nUsage: dash-cli \[flags\] <command>\n'

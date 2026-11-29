@@ -3,20 +3,96 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/rogpeppe/go-internal/testscript"
+
 	"github.com/antavik/dash-cli/src/cmd"
 	"github.com/antavik/dash-cli/src/internal/config"
 	"github.com/antavik/dash-cli/src/internal/dashapi"
+	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
+
+// TestMain lets testdata/script run the CLI as "dash-cli".
+func TestMain(m *testing.M) {
+	testscript.Main(m, map[string]func(){"dash-cli": main})
+}
+
+// TestScript runs testdata/script, each script against its own fake Dash.
+// "exits <code> <cmd> [args...]" checks an exact exit code.
+func TestScript(t *testing.T) {
+	testscript.Run(t, testscript.Params{
+		Dir:                 "testdata/script",
+		RequireExplicitExec: true,
+		Setup:               setupScript,
+		Cmds: map[string]func(*testscript.TestScript, bool, []string){
+			"exits": exits,
+		},
+	})
+}
+
+// setupScript starts a fake Dash for one script: DefaultHandlers plus the
+// routes in an optional handlers.json in the script's work dir, a JSON object
+// of route to fixture name or "block", such as
+// {"GET /docsets/list": "trial_403"}. It sets DASH_API_URL, so every script
+// runs in override mode and never starts discovery, and DASH_ADDR, the
+// fake's host:port, for cmpenv on output that carries load_urls.
+func setupScript(env *testscript.Env) error {
+	handlers := dashapitest.DefaultHandlers()
+	data, err := os.ReadFile(filepath.Join(env.WorkDir, "handlers.json"))
+	switch {
+	case err == nil:
+		var overrides dashapitest.Handlers
+		if err := json.Unmarshal(data, &overrides); err != nil {
+			return fmt.Errorf("handlers.json: %w", err)
+		}
+		maps.Copy(handlers, overrides)
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	// The fake stops when the script ends.
+	srv := dashapitest.NewServer(env.T().(testing.TB), handlers)
+	env.Setenv("DASH_API_URL", srv.URL)
+	env.Setenv("DASH_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+	return nil
+}
+
+// exits runs a command like exec and fails unless it exits with code.
+func exits(ts *testscript.TestScript, neg bool, args []string) {
+	if neg {
+		ts.Fatalf("unsupported: ! exits")
+	}
+	if len(args) < 2 {
+		ts.Fatalf("usage: exits <code> <command> [args...]")
+	}
+	want, err := strconv.Atoi(args[0])
+	ts.Check(err)
+	got := 0
+	if err := ts.Exec(args[1], args[2:]...); err != nil {
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok {
+			ts.Fatalf("%s: %v", args[1], err)
+		}
+		got = exit.ExitCode()
+	}
+	if got != want {
+		ts.Fatalf("%s exited with code %d, want %d", args[1], got, want)
+	}
+}
 
 // fakeName is a command only these tests register. It has one flag of its
 // own, -n, and takes at most one positional argument. fake2 has another flag,
@@ -328,9 +404,8 @@ func TestTopLevelHelp(t *testing.T) {
 	}
 }
 
-// TestUsageAfterCommandError follows main's error path: a command's parse
-// fails, then main prints the usage with the same FlagSet. The command's own
-// flags must not have leaked into it.
+// TestCommandHelp checks each help form for a command prints the same text,
+// with its own flags and without global or other commands' flags.
 func TestCommandHelp(t *testing.T) {
 	useFake(t)
 	// Global flags stay out of a command's help.
