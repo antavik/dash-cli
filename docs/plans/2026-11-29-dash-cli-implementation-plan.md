@@ -1,6 +1,6 @@
 # dash-cli — implementation plan
 
-Status: **Draft v2** (task split reviewed by `check`; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.2
+Status: **Draft v2.1** (updated from the M0 spike; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.3
 
 This plan turns the design into tasks that the `test` and `make` agents can run one at a time. The design says *what* to build and *why*; this file says *in which order*, *in which files*, and *how each task is checked*. Unit, regression and integration test cases are part of each task.
 
@@ -98,6 +98,7 @@ func (e *Error) Text() string  // Msg, plus " " + Hint when Hint != ""
 // Hint constants (texts in design §7.2):
 // HintUseSearchURL, HintEnableDash, HintSetAPIURL, HintTrialExpired, HintRetry,
 // HintListDocsets, HintSelectDocsets, HintInstallDocsets, HintStaleURL
+// HintFTSUnsupported (added in T1.2 with its test row; design §7.2)
 ```
 
 **C2 — `dashapi` public types** (`docsets_list.go`, `search.go`)
@@ -133,7 +134,7 @@ func (c *Client) Health(ctx context.Context) error
 func (c *Client) ListDocsets(ctx context.Context) ([]Docset, error)
 func (c *Client) EnableFTS(ctx context.Context, identifier string) error
 func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResponse, error)
-func (c *Client) Page(ctx context.Context, path, rawQuery string) ([]byte, error)
+func (c *Client) Page(ctx context.Context, target url.URL) ([]byte, error) // target from dash.Check; refuses a non-loopback host
 ```
 Every error is a `*dashapi.Error`, or the caller's `context.Canceled` returned as is.
 
@@ -510,9 +511,9 @@ func classify(op string, status int, body []byte, err error) *Error
 |---|---|
 | `health.go` | - [ ] 200 with the identity key → nil. - [ ] 200 with an extra key → nil. - [ ] 200 without the key, or not JSON → error. - [ ] 500 → error. - [ ] Uses a 2 s timeout of its own inside the caller's context |
 | `docsets_list.go` | - [ ] 200 → parsed docsets; text fields passed through `Printable`; `notice` is null or a string. - [ ] 404 → `Failed` + `HintInstallDocsets`. - [ ] Malformed JSON → `Failed` |
-| `docsets_enable_fts.go` | - [ ] 200 → nil. - [ ] 404 and 400 → `Failed` + `HintListDocsets`. - [ ] The unsupported-docset fixture → the result decided in T0.3 (Q10). - [ ] The identifier is URL-encoded in the query |
-| `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
-| `page.go` | - [ ] The request goes to the client's base URL with the given path (re-escaped by Go) and the raw query unchanged: same order, same escaping. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A body over 16 MiB → `Failed` |
+| `docsets_enable_fts.go` | - [ ] 200 (`enable_fts_200`) → nil. - [ ] 404 (`enable_fts_404`), and a 400 without "not supported" → `Failed` + `HintListDocsets`. - [ ] `enable_fts_unsupported` (400 "Full-text search is not supported for this docset") → `Failed` + `HintFTSUnsupported` (new constant in `errors.go`, plus its row in the hint-text test). - [ ] The identifier is URL-encoded in the query |
+| `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] More than `MaxResults` entries from Dash (it sends `max_results + 1`) → the first `MaxResults` only. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
+| `page.go` | - [ ] The request goes to `target`'s host and port, not the client's base, with the path re-escaped by Go and the raw query unchanged: same order, same escaping. - [ ] A target whose host is not `127.0.0.1`, `::1` or `localhost` → `InvalidInput` + `HintUseSearchURL`, no request. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A dial error on the target's port → `Failed` + `HintStaleURL` (not `Unavailable`). - [ ] A body over 16 MiB → `Failed` |
 
 **Code context.** The Python request code (`list_installed_docsets`, `search_documentation`, `enable_docset_fts`, `load_documentation_page` in `server.py`), pasted by the main agent from the copy kept in T0.3 step 13. Endpoints build their query with `url.Values` and pass `q.Encode()` to `get`; `page.go` passes the caller's raw query as it is.
 
@@ -576,21 +577,23 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 **Files to modify:** `src/internal/dash/urlpolicy.go` (create) · **Test file:** `src/internal/dash/urlpolicy_test.go` (create); `testdata/load_urls.txt` exists from T0.3
 
 **Acceptance criteria**
-- [ ] One accept or reject row per bullet of design §10.2: scheme, userinfo, opaque, host literals (`127.0.0.1`, `::1`, `localhost` accepted; `127.1`, `0x7f.1`, `2130706433`, trailing dot, `[::ffff:127.0.0.1]`, zone IDs rejected), numeric port, invalid UTF-8, `\`, `//`, `.` and `..` segments, leftover `%2e` / `%2f` / `%5c` in any case, outside the allowlist, API endpoints.
+- [ ] One accept or reject row per bullet of design §10.2: scheme, userinfo, opaque, host literals (`127.0.0.1`, `::1`, `localhost` accepted; `127.1`, `0x7f.1`, `2130706433`, trailing dot, `[::ffff:127.0.0.1]`, zone IDs rejected), a missing or non-numeric port, invalid UTF-8, `\`, `//`, `.` and `..` segments, leftover `%2e` / `%2f` / `%5c` in any case, outside the allowlist, API endpoints.
 - [ ] A trailing `/` is accepted.
 - [ ] Every URL in `load_urls.txt` is accepted.
 - [ ] A rejection is a `*dashapi.Error` with `InvalidInput` and `HintUseSearchURL`.
-- [ ] `FuzzCheck` with the §10.2 seeds: for every accepted input, the rebuilt path after decoding and dot-segment removal equals the checked path and keeps the allowlist prefix; and the URL rebuilt on a fixed base (`http://127.0.0.1:9`) parses back to that base's host and port.
+- [ ] The returned target has scheme `http`, the input's host and port, the decoded path, the input's raw query, and no fragment.
+- [ ] `FuzzCheck` with the §10.2 seeds: for every accepted input, the target's path after decoding and dot-segment removal equals the checked path and keeps the allowlist prefix; and `target.String()` parses back to the input's loopback host and port.
 
 **Code context**
 ```go
-// Check runs before any discovery or side effect. path is the decoded u.Path.
-func Check(raw string) (path, rawQuery string, err error)
+// Check runs before any discovery or side effect. target is rebuilt from the checked parts:
+// url.URL{Scheme: "http", Host: u.Host, Path: <decoded u.Path>, RawQuery: u.RawQuery}.
+func Check(raw string) (target url.URL, err error)
 ```
 
 **Test design.** The table is the spec; name each row after the rule it proves. `go test` runs the fuzz seeds as ordinary cases.
 
-**Integration contract.** `LoadPage` (T2.2) calls `Check` first and passes the result to `Client.Page`. Nothing else may build a page URL.
+**Integration contract.** `LoadPage` (T2.2) calls `Check` first and passes the target to `Client.Page`. Nothing else may build a page URL.
 
 ### T1.4b `dash/budget.go`
 
@@ -798,10 +801,10 @@ Flow: the full design §6.1 diagram.
 |---|---|
 | `list_docsets.go` | - [ ] Returns all docsets with `Total` set. - [ ] The list budget is the per-copy budget minus the estimate of the empty result (the envelope). - [ ] With a lowered budget: `Truncated` true, `Total` is the full count. - [ ] `Docsets` is never nil. - [ ] On failure: full-shape Out, `Error` = `Text()` |
 | `search.go` | - [ ] `SearchSnippets` nil → true; `MaxResults` nil → 100. - [ ] Blank query, blank identifiers (after `TrimSpace`), `MaxResults` outside 1..1000 → `InvalidInput` with no hint, with **no** HTTP request and no Runner call. - [ ] Dash `message` → `Warning`, no error. - [ ] No results and a query containing a space → `Warning` "Nothing found. Try to search for fewer terms."; a single-word miss → no warning. - [ ] With a lowered budget: `Truncated` true and a warning that says how many were kept |
-| `load_page.go` | - [ ] A URL rejected by `Check` → `InvalidInput` with `HintUseSearchURL`, with **no** Runner call and **no** HTTP request (not even `/health`). - [ ] Negative offset → `InvalidInput`, same guarantee. - [ ] The page request goes to the discovered port, not the port in `load_url`. - [ ] With a fragment → only the matching section is converted. - [ ] Content passes through `Printable`. - [ ] `/Dash/big/page.html`: following `NextOffset` from 0 until nil returns chunks that join to the full Markdown; `Truncated` is true on all but the last. - [ ] `LoadURL` echoes the input, on success and on every failure |
+| `load_page.go` | - [ ] A URL rejected by `Check` → `InvalidInput` with `HintUseSearchURL`, with **no** Runner call and **no** HTTP request (not even `/health`). - [ ] Negative offset → `InvalidInput`, same guarantee. - [ ] Discovery runs first (in override mode, nothing), then the page request goes to the `load_url`'s own port. - [ ] A dial error on that port → `Failed` + `HintStaleURL`, with no re-run and the health cache untouched. - [ ] With a fragment → only the matching section is converted. - [ ] Content passes through `Printable`. - [ ] `/Dash/big/page.html`: following `NextOffset` from 0 until nil returns chunks that join to the full Markdown; `Truncated` is true on all but the last. - [ ] `LoadURL` echoes the input, on success and on every failure |
 | `enable_fts.go` | - [ ] Success → `Result` true. - [ ] `Identifier` echoes the input, on success and on every failure. - [ ] Blank identifier → `InvalidInput`, no request. - [ ] Dash 404 → `Result` false, `Error` set |
 
-**Code context.** Pipeline for `LoadPage`: `Check(raw)` → `page.ParseFragment(raw)` → `withDash(Client.Page)` → `html.Parse` → `page.ExtractSection` → `page.ToMarkdown` → `dashapi.Printable` → `page.Paginate(md, offset, (s.budget − envelope) * 4)`.
+**Code context.** Pipeline for `LoadPage`: `Check(raw)` → `page.ParseFragment(raw)` → `withDash(Client.Page(target))` → `html.Parse` → `page.ExtractSection` → `page.ToMarkdown` → `dashapi.Printable` → `page.Paginate(md, offset, (s.budget − envelope) * 4)`.
 
 **Test design.** Tests lower `s.budget` to force truncation without huge fixtures. Validation tests assert `len(Requests()) == 0` and `len(FakeRunner.Calls()) == 0`. Do not re-test `Check`, `Paginate` or `classify` rows.
 
@@ -1078,7 +1081,7 @@ Record each result in the release notes.
 | a | Quit Dash, run `dash-cli docsets` | Dash launches in the background; results in under 15 s |
 | b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results, or the "restart Dash" message (per Q5) |
 | c | Quit Dash, run `dash-cli -no-auto-launch -no-auto-setup docsets` | Exit 3 in under 1 s; the message names both flags |
-| d | `dash-cli mcp` in a client; quit and restart Dash between two calls made within a minute | The second call succeeds on the new port (stale health cache recovered); an old `load_url` still loads |
+| d | `dash-cli mcp` in a client; quit and restart Dash between two calls made within a minute | The second call succeeds (stale health cache recovered). An old `load_url` fails with the stale-URL hint, because the doc server moved; a new search returns working ones |
 | e | Claude Code: `claude mcp add dash-api -- dash-cli mcp -format markdown`, ask for a symbol | Tools appear as `mcp__dash-api__*`; Markdown results; paging works |
 | f | Claude Desktop with the same config | Same as (e); note which result copy it shows and counts (Q8) |
 | g | `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent runs `dash-cli … -f md` and reacts to the exit codes |
@@ -1115,3 +1118,8 @@ Verdict was NEEDS WORK. All findings applied:
 - **Fixtures:** the synthetic fixtures are listed in T0.3 step 12; the redirect test uses a real `Location` header; the generated page has section ids.
 - **Task size:** T0.4, T2.1b and T3.4 were each split in two.
 - **Small ones:** dependency timing, golden ownership, the `io` parameter name, the `*.zip` globs, the coverage floor stays at 85%.
+
+### v2 → v2.1 (M0 spike, T0.3)
+- Pages come from Dash's doc server on the `load_url`'s own port (design v7.3, §7.1 and §10.2). Changed: C3 `Page(ctx, target)`, T1.4a `Check` returns the target, T1.2 `page.go` and T2.2 `load_page.go` criteria, T4.3 (d).
+- New hint `HintFTSUnsupported` for `enable_fts` on an unsupported docset (Q10), added in T1.2.
+- `search.go` clips to `MaxResults`, since Dash sends one more.
