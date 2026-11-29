@@ -1,0 +1,98 @@
+# Exit codes and stderr (design §9). Usage errors exit 2 with nothing on
+# stdout; operation errors write the error result to stdout. Every failure
+# prints exactly one "dash-cli: ..." line on stderr, except a missing
+# command, which prints only the usage. handlers.json makes each route fail
+# its own way: docsets hits trial_403, search blocks, fts gets a 500.
+
+# --- exit 2, usage: stdout empty ---
+
+# No command: the usage alone.
+exits 2 dash-cli
+! stdout .
+stderr '\AUsage: dash-cli \[flags\] <command>\n'
+! stderr '^dash-cli: '
+
+# Unknown flag: one cause line, then the usage.
+exits 2 dash-cli docsets -bogus
+! stdout .
+stderr '\Adash-cli: flag provided but not defined: -bogus\nUsage: dash-cli \[flags\] <command>\n'
+! stderr '(?s)^dash-cli: .*^dash-cli: '
+
+# A bad -api-url: not loopback, not http, no port.
+exits 2 dash-cli -api-url http://example.com:80 docsets
+! stdout .
+stderr '\Adash-cli: usage: invalid Dash API URL "http://example\.com:80": [^\n]+\n\z'
+exits 2 dash-cli docsets -api-url https://127.0.0.1:1
+! stdout .
+stderr '\Adash-cli: usage: invalid Dash API URL "https://127\.0\.0\.1:1": scheme must be http\n\z'
+exits 2 dash-cli -api-url http://127.0.0.1 search q -d x
+! stdout .
+stderr '\Adash-cli: usage: invalid Dash API URL "http://127\.0\.0\.1": [^\n]+\n\z'
+
+# -timeout must be positive.
+exits 2 dash-cli -timeout 0 docsets
+! stdout .
+stderr '\Adash-cli: usage: -timeout must be positive, got 0s\n\z'
+exits 2 dash-cli fts enable x -timeout -1s
+! stdout .
+stderr '\Adash-cli: usage: -timeout must be positive, got -1s\n\z'
+
+# A bad -format.
+exits 2 dash-cli -f yaml docsets
+! stdout .
+stderr '\Adash-cli: usage: invalid format "yaml": want json, markdown or md\n\z'
+exits 2 dash-cli page http://$DASH_ADDR/Dash/x.html -format text
+! stdout .
+stderr '\Adash-cli: usage: invalid format "text": want json, markdown or md\n\z'
+
+# An empty query is a usage error; a blank one is invalid input below.
+exits 2 dash-cli search '' -d x
+! stdout .
+stderr '\Adash-cli: search takes exactly one query; quote a query with spaces\nUsage: '
+
+# --- exit 2, invalid input: the error result on stdout ---
+
+exits 2 dash-cli search ' ' -d x
+cmp stdout blank_query.json
+stderr '\Adash-cli: Query cannot be empty\.\n\z'
+exits 2 dash-cli -f md search ' ' -d x
+cmp stdout blank_query.md
+stderr '\Adash-cli: Query cannot be empty\.\n\z'
+
+# --- exit 3: Dash unavailable (nothing listens on port 1) ---
+
+exits 3 dash-cli -api-url http://127.0.0.1:1 docsets
+stdout '\A\{"docsets":\[\],"truncated":false,"total":0,"error":"Dash API not reachable: [^"]+"\}\n\z'
+stderr '\Adash-cli: Dash API not reachable: [^\n]+\n\z'
+stderr 'Settings → Integration'
+
+# --- exit 4: the trial has expired ---
+
+exits 4 dash-cli docsets
+cmp stdout trial.json
+stderr '\Adash-cli: Dash API access is blocked: the Dash trial has expired\. Dash trial expired; purchase at kapeli\.com/dash\. Do not retry\.\n\z'
+
+# --- exit 5: Dash does not answer within -timeout ---
+
+exits 5 dash-cli -timeout 1s search WithTimeout -d ezfkjafw
+stdout '\A\{"results":\[\],"truncated":false,"warning":null,"error":"Dash search request to [^"]+ timed out\. Dash may be busy or indexing; retry\."\}\n\z'
+stderr '\Adash-cli: Dash search request to [^\n]+ timed out\. Dash may be busy or indexing; retry\.\n\z'
+
+# --- exit 1: Dash failed ---
+
+exits 1 dash-cli fts enable sowobjyd
+stdout '\A\{"result":false,"identifier":"sowobjyd","error":"Dash enable_fts request failed: HTTP 500: [^\n]+"\}\n\z'
+stderr '\Adash-cli: Dash enable_fts request failed: HTTP 500: [^\n]+\n\z'
+
+-- handlers.json --
+{
+  "GET /docsets/list": "trial_403",
+  "GET /search": "block",
+  "GET /docsets/enable_fts": "error_500"
+}
+-- trial.json --
+{"docsets":[],"truncated":false,"total":0,"error":"Dash API access is blocked: the Dash trial has expired. Dash trial expired; purchase at kapeli.com/dash. Do not retry."}
+-- blank_query.json --
+{"results":[],"truncated":false,"warning":null,"error":"Query cannot be empty."}
+-- blank_query.md --
+**Error:** Query cannot be empty.

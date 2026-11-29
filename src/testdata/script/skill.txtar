@@ -1,0 +1,14 @@
+# skill prints the embedded agent skill, SKILL.md, starting with its
+# frontmatter (design §14.5). It needs no Dash.
+
+exec dash-cli skill
+stdout '\A---\nname: dash-docs\ndescription: [^\n]+\n---\n'
+! stderr .
+
+# Global flags don't change it, and -api-url is never dialed.
+exec dash-cli skill -f md -api-url http://127.0.0.1:1
+stdout '\A---\nname: dash-docs\n'
+! stderr .
+
+exits 2 dash-cli skill extra
+! stdout .

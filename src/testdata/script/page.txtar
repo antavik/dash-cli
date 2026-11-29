@@ -1,0 +1,42 @@
+# page pages through the fake's big page (about 120 KB of HTML) in calls
+# of about 50 KB: each call's next_offset is the next call's -offset, and
+# the last call has next_offset null. The offsets are fixed because the
+# page and the budget are.
+
+# First call: from the start, truncated.
+exec dash-cli page http://$DASH_ADDR/Dash/big/page.html
+stdout '\A\{"content":"# Big page\\n\\n## Section 1\\n\\nSection 1, paragraph 1\. '
+stdout 'Section 49, paragraph 2\. Lorem'
+! stdout 'Section 49, paragraph 3\.'
+stdout '","load_url":"http://\Q'$DASH_ADDR'\E/Dash/big/page.html","truncated":true,"next_offset":49767,"error":null\}\n\z'
+! stderr .
+
+# Second call: continues exactly where the first stopped.
+exec dash-cli page http://$DASH_ADDR/Dash/big/page.html -offset 49767
+stdout '\A\{"content":"Section 49, paragraph 3\. '
+! stdout 'Section 49, paragraph 2\.'
+! stdout '# Big page'
+stdout '","load_url":"http://\Q'$DASH_ADDR'\E/Dash/big/page.html","truncated":true,"next_offset":99558,"error":null\}\n\z'
+
+# Last call: the rest of the page, not truncated, next_offset null.
+exec dash-cli page -offset 99558 http://$DASH_ADDR/Dash/big/page.html
+stdout 'Section 114, paragraph 3\. '
+! stdout 'Section 98, paragraph 1\.'
+stdout '","load_url":"http://\Q'$DASH_ADDR'\E/Dash/big/page.html","truncated":false,"next_offset":null,"error":null\}\n\z'
+! stderr .
+
+# Markdown: the same pages, with the load_url on top and a footer naming
+# next_offset while there is more.
+exec dash-cli -f md page http://$DASH_ADDR/Dash/big/page.html
+stdout '\A`http://\Q'$DASH_ADDR'\E/Dash/big/page.html`\n\n# Big page\n'
+stdout '\n_Truncated\. next_offset: 49767\._\n\z'
+exec dash-cli page http://$DASH_ADDR/Dash/big/page.html -offset 49767 -f md
+stdout '\n\nSection 49, paragraph 3\. '
+stdout '\n_Truncated\. next_offset: 99558\._\n\z'
+exec dash-cli page http://$DASH_ADDR/Dash/big/page.html -offset 99558 -f md
+! stdout '_Truncated'
+
+# A load_url off loopback is invalid input: an error result and exit 2.
+exits 2 dash-cli page http://example.com/Dash/big/page.html
+stdout '"content":"","load_url":"http://example.com/Dash/big/page.html","truncated":false,"next_offset":null,"error":"'
+stderr '\Adash-cli: [^\n]+ Use a load_url returned by a search \(`search_documentation` / `dash-cli search`\)\.\n\z'

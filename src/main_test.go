@@ -7,12 +7,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,12 +22,15 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/antavik/dash-cli/src/cmd"
 	"github.com/antavik/dash-cli/src/internal/config"
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
+	"github.com/antavik/dash-cli/src/internal/render"
+	"github.com/antavik/dash-cli/src/skills"
 )
 
 // TestMain lets testdata/script run the CLI as "dash-cli".
@@ -34,14 +39,17 @@ func TestMain(m *testing.M) {
 }
 
 // TestScript runs testdata/script, each script against its own fake Dash.
-// "exits <code> <cmd> [args...]" checks an exact exit code.
+// "exits <code> <cmd> [args...]" checks an exact exit code;
+// "mcpcall [-format f] <tool> <json-args>" calls one MCP tool through
+// "dash-cli mcp".
 func TestScript(t *testing.T) {
 	testscript.Run(t, testscript.Params{
 		Dir:                 "testdata/script",
 		RequireExplicitExec: true,
 		Setup:               setupScript,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
-			"exits": exits,
+			"exits":   exits,
+			"mcpcall": mcpcall,
 		},
 	})
 }
@@ -69,7 +77,96 @@ func setupScript(env *testscript.Env) error {
 	srv := dashapitest.NewServer(env.T().(testing.TB), handlers)
 	env.Setenv("DASH_API_URL", srv.URL)
 	env.Setenv("DASH_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+	// TestScript has no accessor for the whole environment, which mcpcall
+	// passes to the process it starts: keep a snapshot here. A script that
+	// runs "env" before mcpcall would need the current values instead.
+	env.Values[envKey{}] = slices.Clone(env.Vars)
 	return nil
+}
+
+// envKey is the env.Values key of the script's environment at setup.
+type envKey struct{}
+
+// mcpcallTimeout bounds one mcpcall, so a hung server fails the script
+// instead of the whole test binary.
+const mcpcallTimeout = 30 * time.Second
+
+// mcpcall starts "dash-cli mcp [-format f]" from the script's PATH with the
+// script's environment, calls tool with the JSON object args through an
+// mcp.Client over mcp.CommandTransport, and writes the result's text block
+// plus a newline to stdout and the server's stderr to stderr. It closes the
+// session and fails unless the server exits 0. It fails when the result is
+// an error; "! mcpcall" fails unless it is one.
+func mcpcall(ts *testscript.TestScript, neg bool, args []string) {
+	flags := flag.NewFlagSet("mcpcall", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	format := flags.String("format", "", "the -format of dash-cli mcp")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 2 {
+		ts.Fatalf("usage: mcpcall [-format f] <tool> <json-args>")
+	}
+	tool, rawArgs := flags.Arg(0), flags.Arg(1)
+	if !json.Valid([]byte(rawArgs)) {
+		ts.Fatalf("mcpcall: arguments are not JSON: %s", rawArgs)
+	}
+
+	bin := lookPath(ts, "dash-cli")
+	argv := []string{"mcp"}
+	if *format != "" {
+		argv = append(argv, "-format", *format)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mcpcallTimeout)
+	defer cancel()
+	// The context kills a server that hangs past mcpcallTimeout.
+	c := exec.CommandContext(ctx, bin, argv...) //nolint:gosec // bin is the test binary testscript.Main put on PATH as dash-cli.
+	c.Dir = ts.MkAbs(".")
+	c.Env = ts.Value(envKey{}).([]string)
+	var serverErr bytes.Buffer
+	c.Stderr = &serverErr
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "mcpcall", Version: "v0.0.1"}, nil)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: c}, nil)
+	if err != nil {
+		ts.Fatalf("mcpcall: connect to dash-cli mcp: %v\nstderr:\n%s", err, serverErr.String())
+	}
+	res, callErr := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(rawArgs)})
+	closeErr := session.Close()
+	_, _ = io.WriteString(ts.Stderr(), serverErr.String())
+	if callErr != nil {
+		ts.Fatalf("mcpcall: call %s: %v", tool, callErr)
+	}
+	// Close returns CommandTransport's cmd.Wait error, an *exec.ExitError on
+	// a non-zero exit, so nil means the server exited 0.
+	if closeErr != nil {
+		ts.Fatalf("mcpcall: dash-cli mcp did not exit cleanly: %v", closeErr)
+	}
+
+	if len(res.Content) != 1 {
+		ts.Fatalf("mcpcall: %s returned %d content blocks, want 1 text block", tool, len(res.Content))
+	}
+	text, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		ts.Fatalf("mcpcall: %s returned a %T block, want text", tool, res.Content[0])
+	}
+	_, _ = io.WriteString(ts.Stdout(), text.Text+"\n")
+	switch {
+	case res.IsError && !neg:
+		ts.Fatalf("mcpcall: %s returned an error result", tool)
+	case !res.IsError && neg:
+		ts.Fatalf("mcpcall: %s succeeded, want an error result", tool)
+	}
+}
+
+// lookPath finds an executable named name on the script's PATH, which
+// testscript.Main prepends with the directory holding dash-cli.
+func lookPath(ts *testscript.TestScript, name string) string {
+	for _, dir := range filepath.SplitList(ts.Getenv("PATH")) {
+		p := filepath.Join(dir, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	ts.Fatalf("mcpcall: %s not found on the script's PATH", name)
+	return ""
 }
 
 // exits runs a command like exec and fails unless it exits with code.
@@ -227,7 +324,7 @@ func TestParseCommandLineInvalid(t *testing.T) {
 // TestParseCommandLine is the parse table of the real commands main.go
 // imports (glinet-cli's pattern). Only parsing runs here, never an action.
 func TestParseCommandLine(t *testing.T) {
-	for _, name := range []string{"docsets", "search", "page", "fts"} {
+	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp"} {
 		if _, ok := cmd.Lookup(name); !ok {
 			t.Fatalf("command %q is not registered: main.go must blank-import src/cmd/%s", name, name)
 		}
@@ -258,6 +355,12 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"-format", "markdown", "fts", "enable", "ID"}, wantFormat: "markdown"},
 		{args: []string{"fts", "enable", "ID", "-no-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"fts", "-v", "enable", "ID"}},
+		{args: []string{"skill"}},
+		{args: []string{"skill", "-f", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"mcp"}},
+		{args: []string{"mcp", "-format", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"-f", "markdown", "mcp"}, wantFormat: "markdown"},
+		{args: []string{"-timeout", "100ms", "mcp", "-v", "-no-auto-setup"}},
 
 		// Invalid.
 		{args: []string{"docsets", "extra"}, wantErr: true},
@@ -274,6 +377,9 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"fts", "enable", "a", "b"}, wantErr: true},
 		{args: []string{"fts", "disable", "x"}, wantErr: true},
 		{args: []string{"fts", "ID"}, wantErr: true},
+		{args: []string{"skill", "x"}, wantErr: true},
+		{args: []string{"mcp", "x"}, wantErr: true},
+		{args: []string{"mcp", "-format", "markdown", "x"}, wantErr: true},
 		// An unknown flag on each command, including another command's flag.
 		{args: []string{"docsets", "-bogus"}, wantErr: true},
 		{args: []string{"docsets", "-limit", "5"}, wantErr: true},
@@ -283,6 +389,10 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"page", u, "-d", "a"}, wantErr: true},
 		{args: []string{"fts", "enable", "ID", "-bogus"}, wantErr: true},
 		{args: []string{"fts", "-bogus", "enable", "ID"}, wantErr: true},
+		{args: []string{"skill", "-bogus"}, wantErr: true},
+		{args: []string{"skill", "-offset", "5"}, wantErr: true},
+		{args: []string{"mcp", "-bogus"}, wantErr: true},
+		{args: []string{"mcp", "-limit", "5"}, wantErr: true},
 		// Bad flag values.
 		{args: []string{"search", "q", "-d", "a", "-limit", "abc"}, wantErr: true},
 		{args: []string{"search", "q", "-d", "a", "-limit"}, wantErr: true},
@@ -709,5 +819,156 @@ func TestPrintUsageAlignsSummaries(t *testing.T) {
 		if utf8.RuneCountInString(l) > 80 {
 			t.Errorf("help line is %d columns, want at most 80: %q", utf8.RuneCountInString(l), l)
 		}
+	}
+}
+
+// skillShLines returns the lines inside the ```sh blocks of md, without
+// blank lines and # comments.
+func skillShLines(md string) []string {
+	var lines []string
+	open, inSh := false, false // inside a fenced block; inside a ```sh block
+	for l := range strings.Lines(md) {
+		trimmed := strings.TrimSpace(l)
+		if info, ok := strings.CutPrefix(trimmed, "```"); ok {
+			if open {
+				open, inSh = false, false
+			} else {
+				open, inSh = true, strings.TrimSpace(info) == "sh"
+			}
+			continue
+		}
+		if !inSh || trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return lines
+}
+
+// shellMeta holds the characters that strings.Fields does not lex the way a
+// shell does: pipes, quotes, variables, redirects, separators and escapes.
+const shellMeta = "|\"'$`<>&;\\"
+
+// passesFormat reports whether args set -f or -format.
+func passesFormat(args []string) bool {
+	for _, a := range args {
+		name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if strings.HasPrefix(a, "-") && (name == "f" || name == "format") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkSkillExample parses one ```sh line of SKILL.md the way main does and
+// returns the command it names.
+func checkSkillExample(line string) (string, error) {
+	if i := strings.IndexAny(line, shellMeta); i >= 0 {
+		return "", fmt.Errorf("contains %q; examples must be plain lines that strings.Fields splits like a shell", line[i])
+	}
+	fields := strings.Fields(line)
+	if len(fields) == 0 || fields[0] != "dash-cli" {
+		return "", errors.New(`does not start with "dash-cli"; sh blocks hold only dash-cli examples`)
+	}
+	args := fields[1:]
+	if !passesFormat(args) {
+		return "", errors.New("does not pass -f")
+	}
+	action, cfg, err := parse(args)
+	if err != nil {
+		return "", fmt.Errorf("parseCommandLine: %w", err)
+	}
+	if action == nil {
+		return "", errors.New("parseCommandLine returned no action")
+	}
+	if _, _, err := render.ParseFormat(cfg.Format); err != nil {
+		return "", err
+	}
+	for _, a := range args {
+		if _, ok := cmd.Lookup(a); ok {
+			return a, nil
+		}
+	}
+	return "", errors.New("names no command")
+}
+
+func TestCheckSkillExample(t *testing.T) {
+	tests := []struct {
+		name    string
+		line    string
+		wantCmd string // "" means an error is wanted
+	}{
+		{"docsets", "dash-cli docsets -f json", "docsets"},
+		{"search", "dash-cli search Context -d go -f md", "search"},
+		{"page with offset", "dash-cli page http://127.0.0.1:50001/Dash/x/index.html -offset 100 -f md", "page"},
+		{"format before command", "dash-cli -format markdown docsets", "docsets"},
+		{"format with equals", "dash-cli docsets -f=json", "docsets"},
+		{"no format", "dash-cli docsets", ""},
+		{"bad format", "dash-cli docsets -f xml", ""},
+		{"unknown flag", "dash-cli docsets -f json -bogus", ""},
+		{"unknown command", "dash-cli bogus -f json", ""},
+		{"missing docset", "dash-cli search Context -f md", ""},
+		{"pipe", "dash-cli docsets -f json | jq .", ""},
+		{"double quote", `dash-cli search "a b" -d go -f md`, ""},
+		{"single quote", "dash-cli search 'a b' -d go -f md", ""},
+		{"variable", "dash-cli page $URL -f md", ""},
+		{"redirect", "dash-cli docsets -f json > out.json", ""},
+		{"other program", "mkdir -p dir -f", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := checkSkillExample(tt.line)
+			if tt.wantCmd == "" {
+				if err == nil {
+					t.Errorf("checkSkillExample(%q) = %q, nil; want an error", tt.line, got)
+				}
+				return
+			}
+			if err != nil || got != tt.wantCmd {
+				t.Errorf("checkSkillExample(%q) = %q, %v; want %q, nil", tt.line, got, err, tt.wantCmd)
+			}
+		})
+	}
+}
+
+// TestSkillExamples keeps the examples in SKILL.md valid: every line of its
+// ```sh blocks must parse as a dash-cli command line that passes -f (design
+// §14.5), and together they show the docsets, search, page workflow.
+func TestSkillExamples(t *testing.T) {
+	lines := skillShLines(skills.SKILL)
+	if len(lines) == 0 {
+		t.Fatal("SKILL.md has no dash-cli examples in ```sh blocks")
+	}
+	seen := map[string]bool{}
+	for _, line := range lines {
+		t.Run(line, func(t *testing.T) {
+			name, err := checkSkillExample(line)
+			if err != nil {
+				t.Fatalf("SKILL.md example %q: %v", line, err)
+			}
+			seen[name] = true
+			if name == "page" && slices.Contains(strings.Fields(line), "-offset") {
+				seen["page -offset"] = true
+			}
+		})
+	}
+	for _, want := range []string{"docsets", "search", "page", "page -offset"} {
+		if !seen[want] {
+			t.Errorf("SKILL.md has no valid %q example in a ```sh block", want)
+		}
+	}
+}
+
+func TestSkillShLines(t *testing.T) {
+	md := "---\nname: x\n---\n" +
+		"```sh\n# a comment\ndash-cli docsets -f json\n\n  dash-cli page u -f md\n```\n" +
+		"Text dash-cli search q -f md\n" +
+		"```bash\nmkdir -p d && dash-cli skill > d/SKILL.md\n```\n" +
+		"```json\n{\"a\": 1}\n```\n" +
+		"```sh\ndash-cli search q -d go -f md\n```\n"
+	got := skillShLines(md)
+	want := []string{"dash-cli docsets -f json", "dash-cli page u -f md", "dash-cli search q -d go -f md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("skillShLines() = %q, want %q", got, want)
 	}
 }

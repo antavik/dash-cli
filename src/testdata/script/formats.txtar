@@ -1,0 +1,58 @@
+# -format/-f: json (the default) and markdown, also spelled md, in any
+# case. handlers.json answers every search with search_special_chars, whose
+# name and description hold <, &, a backtick and a newline.
+
+# The default is json; -f json and -format json say the same.
+exec dash-cli search script -d tzjvabce
+cmpenv stdout special.json
+exec dash-cli -f json search script -d tzjvabce
+cmpenv stdout special.json
+exec dash-cli search script -d tzjvabce -format JSON
+cmpenv stdout special.json
+
+# JSON keeps < and & literal: no < or & escapes. Newlines stay
+# \n inside strings; the empty {} result Dash sent is dropped.
+stdout '"name":"<script> & `tick`\\nname"'
+! stdout '\\u003c|\\u0026|\\u003e'
+
+# The same results as Markdown, with every spelling of the format.
+exec dash-cli -f md search script -d tzjvabce
+cmpenv stdout special.md
+! stderr .
+exec dash-cli -f MD search script -d tzjvabce
+cmpenv stdout special.md
+exec dash-cli -format markdown search script -d tzjvabce
+cmpenv stdout special.md
+exec dash-cli search script -d tzjvabce -f Markdown
+cmpenv stdout special.md
+
+# Markdown escapes what would open a tag or a code span and joins lines;
+# the load_url stays verbatim in inline code.
+stdout '^- \*\*\\<script\\> & \\`tick\\` name\*\* \(Element\) — Use \\<script\\> & \\`code\\` second line$'
+
+# json vs markdown of docsets: the same docsets, different bytes.
+exec dash-cli docsets
+stdout '\A\{"docsets":\[\{"name":"Bash","identifier":"sowobjyd","platform":"bash","full_text_search":"disabled","notice":null\},'
+stdout '"total":44,"error":null\}\n\z'
+exec dash-cli -f md docsets
+stdout '\A44 results\n\n- \*\*Bash\*\* · identifier: sowobjyd · platform: bash · full-text search: disabled\n'
+stdout '^- \*\*Xcode UI Testing Global: 1\.1\.1, Individual: 1\.0\.0\*\* · identifier: pujwmidc · platform: cheatsheet · full-text search: not supported\n\z'
+
+# A bad format is a usage error, whatever the command.
+exits 2 dash-cli -f yaml search script -d tzjvabce
+! stdout .
+stderr '\Adash-cli: usage: invalid format "yaml": want json, markdown or md\n\z'
+exits 2 dash-cli docsets -format jsonl
+! stdout .
+stderr '\Adash-cli: usage: invalid format "jsonl": want json, markdown or md\n\z'
+
+-- handlers.json --
+{"GET /search": "search_special_chars"}
+-- special.json --
+{"results":[{"name":"<script> & `tick`\nname","type":"Element","platform":"html","load_url":"http://$DASH_ADDR/Dash/abcdefgh/script.html#//dash_ref/Element/script/0","docset":"HTML","description":"Use <script> & `code`\nsecond line","language":null,"tags":null}],"truncated":false,"warning":null,"error":null}
+-- special.md --
+1 result
+
+- **\<script\> & \`tick\` name** (Element) — Use \<script\> & \`code\` second line
+  docset: HTML · platform: html
+  `http://$DASH_ADDR/Dash/abcdefgh/script.html#//dash_ref/Element/script/0`

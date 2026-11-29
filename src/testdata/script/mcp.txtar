@@ -1,0 +1,68 @@
+# The MCP surface agrees with the CLI: mcpcall runs "dash-cli mcp", calls
+# one tool and prints its text block, which must be byte-identical to the
+# CLI's stdout for the same operation, in both formats. handlers.json makes
+# enable_fts answer "Docset not found".
+
+# search_documentation: json, then markdown three ways (the server's
+# -format, the format param, and both, where the param wins).
+exec dash-cli search WithTimeout -d ezfkjafw
+cp stdout cli.json
+mcpcall search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw"}'
+cmp stdout cli.json
+! stderr .
+
+exec dash-cli -f md search WithTimeout -d ezfkjafw
+cp stdout cli.md
+mcpcall -format md search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw"}'
+cmp stdout cli.md
+mcpcall search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw","format":"markdown"}'
+cmp stdout cli.md
+mcpcall -format markdown search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw","format":"json"}'
+cmp stdout cli.json
+
+# The same arguments as the CLI's flags.
+exec dash-cli search WithTimeout -d ezfkjafw,jeibrnfh -limit 2 -no-snippets
+cp stdout cli2.json
+mcpcall search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw,jeibrnfh","max_results":2,"search_snippets":false}'
+cmp stdout cli2.json
+
+# The other read tools.
+exec dash-cli docsets
+cp stdout docsets.json
+mcpcall list_installed_docsets '{}'
+cmp stdout docsets.json
+exec dash-cli -f md docsets
+cp stdout docsets.md
+mcpcall -format md list_installed_docsets '{}'
+cmp stdout docsets.md
+
+exec dash-cli page http://$DASH_ADDR/Dash/big/page.html -offset 49767
+cp stdout page.json
+mcpcall load_documentation_page '{"load_url":"http://'$DASH_ADDR'/Dash/big/page.html","offset":49767}'
+cmp stdout page.json
+
+# An unknown docset is an error result on both surfaces, with the same text.
+exits 1 dash-cli fts enable nosuchid
+cp stdout fts.json
+! mcpcall enable_docset_fts '{"identifier":"nosuchid"}'
+cmp stdout fts.json
+stdout '"error":"Docset not found\. '
+
+# Invalid input is an error result too: a blank query, and a bad format
+# param, which is rendered as JSON whatever the server's -format.
+exits 2 dash-cli search ' ' -d ezfkjafw
+cp stdout blank.json
+! mcpcall search_documentation '{"query":" ","docset_identifiers":"ezfkjafw"}'
+cmp stdout blank.json
+! mcpcall -format md search_documentation '{"query":"WithTimeout","docset_identifiers":"ezfkjafw","format":"yaml"}'
+cmp stdout bad_format.json
+
+# A bad -format stops the server at startup: exit 2, nothing on stdout.
+exits 2 dash-cli mcp -format yaml
+! stdout .
+stderr '\Adash-cli: usage: invalid format "yaml": want json, markdown or md\n\z'
+
+-- handlers.json --
+{"GET /docsets/enable_fts": "enable_fts_404"}
+-- bad_format.json --
+{"results":[],"truncated":false,"warning":null,"error":"Invalid format \"yaml\": use json, markdown or md."}

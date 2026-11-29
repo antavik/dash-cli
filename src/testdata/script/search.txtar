@@ -1,0 +1,74 @@
+# search: the -d forms, -limit, -no-snippets, flags between positional
+# arguments and -f md. The fake answers every search with the same three
+# hits, so equivalent command lines must print the same bytes. load_urls
+# point at the fake, hence cmpenv.
+
+exec dash-cli search WithTimeout -d ezfkjafw
+cmpenv stdout search3.json
+! stderr .
+
+# -d repeated, comma-separated, or both: all are one search.
+exec dash-cli search WithTimeout -d ezfkjafw -d jeibrnfh
+cmpenv stdout search3.json
+exec dash-cli search WithTimeout -d ezfkjafw,jeibrnfh
+cmpenv stdout search3.json
+exec dash-cli search WithTimeout -d ezfkjafw,jeibrnfh -d sowobjyd
+cmpenv stdout search3.json
+
+# Flags before, between and after the positional query.
+exec dash-cli search -d ezfkjafw WithTimeout
+cmpenv stdout search3.json
+exec dash-cli -timeout 5s search -d ezfkjafw WithTimeout -no-snippets
+cmpenv stdout search3.json
+exec dash-cli search -no-snippets -d ezfkjafw WithTimeout -limit 3
+cmpenv stdout search3.json
+
+# -limit keeps at most n results of what Dash returned.
+exec dash-cli search WithTimeout -d ezfkjafw -limit 2
+cmpenv stdout search2.json
+exec dash-cli search -limit 1 WithTimeout -d ezfkjafw -no-snippets
+cmpenv stdout search1.json
+
+# -limit out of 1..1000 is invalid input: an error result and exit 2.
+exits 2 dash-cli search WithTimeout -d ezfkjafw -limit 0
+cmp stdout limit_error.json
+stderr '\Adash-cli: max_results must be between 1 and 1000\.\n\z'
+exits 2 dash-cli search WithTimeout -d ezfkjafw -limit 1001
+cmp stdout limit_error.json
+
+# A -d list with no identifier in it is bad usage.
+exits 2 dash-cli search WithTimeout -d ,
+! stdout .
+stderr '^dash-cli: search needs at least one -d docset identifier$'
+
+# A query with spaces is one quoted argument.
+exec dash-cli search 'context WithTimeout' -d ezfkjafw
+cmpenv stdout search3.json
+
+# -f md renders the same results as a Markdown list.
+exec dash-cli -f md search WithTimeout -d ezfkjafw
+cmpenv stdout search3.md
+! stderr .
+exec dash-cli search WithTimeout -f md -d ezfkjafw -limit 3
+cmpenv stdout search3.md
+
+-- limit_error.json --
+{"results":[],"truncated":false,"warning":null,"error":"max_results must be between 1 and 1000."}
+-- search3.json --
+{"results":[{"name":"WithTimeout","type":"Function","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeout/Function/WithTimeout/0","docset":"Go","description":"context","language":null,"tags":null},{"name":"WithTimeout","type":"Sample","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_example%2DWithTimeout/Sample/WithTimeout/0","docset":"Go","description":"context","language":null,"tags":null},{"name":"WithTimeoutCause","type":"Function","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeoutCause/Function/WithTimeoutCause/0","docset":"Go","description":"context","language":null,"tags":null}],"truncated":false,"warning":null,"error":null}
+-- search2.json --
+{"results":[{"name":"WithTimeout","type":"Function","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeout/Function/WithTimeout/0","docset":"Go","description":"context","language":null,"tags":null},{"name":"WithTimeout","type":"Sample","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_example%2DWithTimeout/Sample/WithTimeout/0","docset":"Go","description":"context","language":null,"tags":null}],"truncated":false,"warning":null,"error":null}
+-- search1.json --
+{"results":[{"name":"WithTimeout","type":"Function","platform":"go","load_url":"http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeout/Function/WithTimeout/0","docset":"Go","description":"context","language":null,"tags":null}],"truncated":false,"warning":null,"error":null}
+-- search3.md --
+3 results
+
+- **WithTimeout** (Function) — context
+  docset: Go · platform: go
+  `http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeout/Function/WithTimeout/0`
+- **WithTimeout** (Sample) — context
+  docset: Go · platform: go
+  `http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_example%2DWithTimeout/Sample/WithTimeout/0`
+- **WithTimeoutCause** (Function) — context
+  docset: Go · platform: go
+  `http://$DASH_ADDR/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html#//dash_ref_WithTimeoutCause/Function/WithTimeoutCause/0`

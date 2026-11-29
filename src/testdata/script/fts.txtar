@@ -1,0 +1,29 @@
+# fts enable turns on full-text search for a docset.
+
+exec dash-cli fts enable sowobjyd
+cmp stdout ok.json
+! stderr .
+
+# Flags anywhere, and Markdown.
+exec dash-cli fts -v enable sowobjyd -f json
+cmp stdout ok.json
+stderr 'level=DEBUG'
+exec dash-cli -f md fts enable sowobjyd
+cmp stdout ok.md
+! stderr .
+
+# A blank identifier is invalid input: error result, exit 2.
+exits 2 dash-cli fts enable ' '
+cmp stdout blank.json
+stderr '\Adash-cli: Docset identifier cannot be empty\.\n\z'
+
+# Only "enable" exists.
+exits 2 dash-cli fts disable sowobjyd
+! stdout .
+
+-- ok.json --
+{"result":true,"identifier":"sowobjyd","error":null}
+-- ok.md --
+Full-text search enabled for **sowobjyd**.
+-- blank.json --
+{"result":false,"identifier":" ","error":"Docset identifier cannot be empty."}

@@ -1006,6 +1006,8 @@ What `Server.Run` returns at stdin EOF was recorded in T0.3 step 14; map that re
 
 ### T3.5 Regression scripts and `mcpcall`
 
+**Order.** Run after T3.6: `skill.txtar` checks the real SKILL.md frontmatter.
+
 **Task.** Black-box scripts for the built binary on both surfaces. `test` writes the scripts and the `mcpcall` harness command; `make` fixes product code if a script exposes a bug.
 
 **Files to modify:** none expected · **Test files:** `src/main_test.go` (`mcpcall`), `src/testdata/script/*.txtar` (create)
