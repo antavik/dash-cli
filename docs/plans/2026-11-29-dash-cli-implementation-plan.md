@@ -98,7 +98,7 @@ func (e *Error) Text() string  // Msg, plus " " + Hint when Hint != ""
 // Hint constants (texts in design §7.2):
 // HintUseSearchURL, HintEnableDash, HintSetAPIURL, HintTrialExpired, HintRetry,
 // HintListDocsets, HintSelectDocsets, HintInstallDocsets, HintStaleURL
-// HintFTSUnsupported (added in T1.2 with its test row; design §7.2)
+// HintFTSUnsupported (added in T1.1 with its test row, because classify needs it; design §7.2)
 ```
 
 **C2 — `dashapi` public types** (`docsets_list.go`, `search.go`)
@@ -473,7 +473,7 @@ Worktree: `feat-m1-client`. Main agent first, before any task starts: `go get go
 
 **Task.** The transport: policy client, body limits, error classification, sanitizing.
 
-**Files to modify:** `src/internal/dashapi/client.go` (create) · **Test file:** `src/internal/dashapi/client_test.go` (create) · **Contracts:** C1, C3 (`New`, `Printable`), C9
+**Files to modify:** `src/internal/dashapi/client.go` (create), `errors.go` (add `HintFTSUnsupported`) · **Test file:** `src/internal/dashapi/client_test.go` (create), `errors_test.go` (add the hint row) · **Contracts:** C1, C3 (`New`, `Printable`), C9
 
 **Acceptance criteria**
 - [ ] `New(base, nil)` uses a clone of `http.DefaultTransport` with `Proxy == nil`.
@@ -508,7 +508,7 @@ func classify(op string, status int, body []byte, err error) *Error
 
 **Task.** One file per endpoint: build the request, decode the wire JSON, sanitize, return the public type. `health.go` first; run its tests before writing the others.
 
-**Files to modify:** `src/internal/dashapi/{health.go,docsets_list.go,docsets_enable_fts.go,search.go,page.go}` (two exist with types only), `errors.go` (add `HintFTSUnsupported`) · **Test files:** one `<file>_test.go` per file (create), `errors_test.go` (add the hint row) · **Contracts:** C2, C3
+**Files to modify:** `src/internal/dashapi/{health.go,docsets_list.go,docsets_enable_fts.go,search.go,page.go}` (two exist with types only) · **Test files:** one `<file>_test.go` per file (create) · **Contracts:** C2, C3
 
 **Acceptance criteria**
 
@@ -516,7 +516,7 @@ func classify(op string, status int, body []byte, err error) *Error
 |---|---|
 | `health.go` | - [ ] 200 with `status` `"ok"` (`health_200`) → nil. - [ ] Same with an extra key (`health_extra_key`) → nil. - [ ] 200 without the key (`health_no_key`), with `status` ≠ `"ok"` (`health_not_ok`), or not JSON → error. - [ ] 500 → error. - [ ] Uses a 2 s timeout of its own inside the caller's context |
 | `docsets_list.go` | - [ ] 200 → parsed docsets; text fields passed through `Printable`; `notice` is null or a string. - [ ] 404 → `Failed` + `HintInstallDocsets`. - [ ] Malformed JSON → `Failed` |
-| `docsets_enable_fts.go` | - [ ] 200 (`enable_fts_200`) → nil. - [ ] 404 (`enable_fts_404`), and a 400 without "not supported" → `Failed` + `HintListDocsets`. - [ ] `enable_fts_unsupported` (400 "Full-text search is not supported for this docset") → `Failed` + `HintFTSUnsupported` (new constant in `errors.go`, plus its row in the hint-text test). - [ ] The identifier is URL-encoded in the query |
+| `docsets_enable_fts.go` | - [ ] 200 (`enable_fts_200`) → nil. - [ ] 404 (`enable_fts_404`), and a 400 without "not supported" → `Failed` + `HintListDocsets`. - [ ] `enable_fts_unsupported` (400 "Full-text search is not supported for this docset") → `Failed` + `HintFTSUnsupported` (added in T1.1). - [ ] The identifier is URL-encoded in the query |
 | `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] More than `MaxResults` entries from Dash (it sends `max_results + 1`) → `{}` entries dropped first, then the first `MaxResults` kept. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
 | `page.go` | - [ ] The request goes to `target`'s host and port, not the client's base, with the path re-escaped by Go and the raw query unchanged: same order, same escaping. - [ ] A target whose host is not `127.0.0.1`, `::1` or `localhost` → `InvalidInput` + `HintUseSearchURL`, no request. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A dial error on the target's port → `Failed` + `HintStaleURL` (not `Unavailable`). - [ ] A body over 16 MiB → `Failed` |
 
