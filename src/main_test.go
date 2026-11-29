@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rogpeppe/go-internal/testscript"
 
@@ -218,6 +219,97 @@ func TestParseCommandLineInvalid(t *testing.T) {
 			}
 			if errors.Is(err, errNoCommand) {
 				t.Errorf("parseCommandLine(%q) error = errNoCommand, want a usage error", args)
+			}
+		})
+	}
+}
+
+// TestParseCommandLine is the parse table of the real commands main.go
+// imports (glinet-cli's pattern). Only parsing runs here, never an action.
+func TestParseCommandLine(t *testing.T) {
+	for _, name := range []string{"docsets", "search", "page", "fts"} {
+		if _, ok := cmd.Lookup(name); !ok {
+			t.Fatalf("command %q is not registered: main.go must blank-import src/cmd/%s", name, name)
+		}
+	}
+	const u = "http://127.0.0.1:1/Dash/x/page.html#frag"
+	tests := []struct {
+		args       []string
+		wantErr    bool
+		wantFormat string // the global -format after parsing; "" means the default, json
+	}{
+		// Valid.
+		{args: []string{"docsets"}},
+		{args: []string{"search", "q", "-d", "a"}},
+		{args: []string{"search", "-d", "a,b", "q", "-limit", "5", "-no-snippets"}},
+		{args: []string{"search", "q", "-d", "a", "-d", "b"}},
+		{args: []string{"search", "a query with spaces", "-d", "a"}},
+		{args: []string{"page", u}},
+		{args: []string{"page", u, "-offset", "100"}},
+		{args: []string{"page", "-offset", "100", u}},
+		{args: []string{"fts", "enable", "ID"}},
+		// Global flags before and after each command.
+		{args: []string{"-f", "markdown", "docsets"}, wantFormat: "markdown"},
+		{args: []string{"docsets", "-format", "markdown", "-timeout", "5s"}, wantFormat: "markdown"},
+		{args: []string{"-v", "search", "q", "-d", "a"}},
+		{args: []string{"search", "q", "-f", "markdown", "-d", "a", "-no-auto-launch"}, wantFormat: "markdown"},
+		{args: []string{"-timeout", "5s", "page", u}},
+		{args: []string{"page", u, "-api-url", "http://127.0.0.1:9", "-offset", "5", "-f", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"-format", "markdown", "fts", "enable", "ID"}, wantFormat: "markdown"},
+		{args: []string{"fts", "enable", "ID", "-no-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"fts", "-v", "enable", "ID"}},
+
+		// Invalid.
+		{args: []string{"docsets", "extra"}, wantErr: true},
+		{args: []string{"search"}, wantErr: true},
+		{args: []string{"search", "-d", "a"}, wantErr: true},
+		{args: []string{"search", "", "-d", "a"}, wantErr: true},
+		{args: []string{"search", "q"}, wantErr: true},
+		{args: []string{"search", "q", "extra", "-d", "a"}, wantErr: true},
+		{args: []string{"page"}, wantErr: true},
+		{args: []string{"page", "-offset", "5"}, wantErr: true},
+		{args: []string{"page", "a", "b"}, wantErr: true},
+		{args: []string{"fts"}, wantErr: true},
+		{args: []string{"fts", "enable"}, wantErr: true},
+		{args: []string{"fts", "enable", "a", "b"}, wantErr: true},
+		{args: []string{"fts", "disable", "x"}, wantErr: true},
+		{args: []string{"fts", "ID"}, wantErr: true},
+		// An unknown flag on each command, including another command's flag.
+		{args: []string{"docsets", "-bogus"}, wantErr: true},
+		{args: []string{"docsets", "-limit", "5"}, wantErr: true},
+		{args: []string{"search", "q", "-d", "a", "-bogus"}, wantErr: true},
+		{args: []string{"search", "q", "-d", "a", "-offset", "5"}, wantErr: true},
+		{args: []string{"page", u, "-bogus"}, wantErr: true},
+		{args: []string{"page", u, "-d", "a"}, wantErr: true},
+		{args: []string{"fts", "enable", "ID", "-bogus"}, wantErr: true},
+		{args: []string{"fts", "-bogus", "enable", "ID"}, wantErr: true},
+		// Bad flag values.
+		{args: []string{"search", "q", "-d", "a", "-limit", "abc"}, wantErr: true},
+		{args: []string{"search", "q", "-d", "a", "-limit"}, wantErr: true},
+		{args: []string{"page", u, "-offset", "abc"}, wantErr: true},
+		{args: []string{"page", u, "-offset"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			action, cfg, err := parse(tt.args)
+			if tt.wantErr {
+				if err == nil || action != nil {
+					t.Errorf("parseCommandLine(%q) = action %v, error %v; want an error", tt.args, action != nil, err)
+				}
+				if errors.Is(err, errNoCommand) {
+					t.Errorf("parseCommandLine(%q) error = errNoCommand, want a usage error", tt.args)
+				}
+				return
+			}
+			if err != nil || action == nil {
+				t.Fatalf("parseCommandLine(%q) = action %v, error %v; want an action", tt.args, action != nil, err)
+			}
+			want := tt.wantFormat
+			if want == "" {
+				want = "json"
+			}
+			if cfg.Format != want {
+				t.Errorf("parseCommandLine(%q) config Format = %q, want %q", tt.args, cfg.Format, want)
 			}
 		})
 	}
@@ -574,5 +666,48 @@ func TestRun(t *testing.T) {
 	}
 	if !errors.Is(err, want) {
 		t.Errorf("run() error = %v, want %v", err, want)
+	}
+}
+
+// A synopsis wider than synopsisMax puts its summary on the next line, and
+// every summary starts in the same column.
+func TestPrintUsageAlignsSummaries(t *testing.T) {
+	var b strings.Builder
+	printUsage(&b)
+	got := b.String()
+	lines := strings.Split(got, "\n")
+	col := -1
+	for _, c := range cmd.All() {
+		for _, u := range c.Usage {
+			synopsis, summary, _ := strings.Cut(u, "\t")
+			for i, l := range lines {
+				if !strings.HasPrefix(l, "  "+synopsis) {
+					continue
+				}
+				if len(synopsis) > synopsisMax {
+					if l != "  "+synopsis || i+1 == len(lines) {
+						t.Fatalf("long synopsis %q not alone on its line:\n%s", synopsis, got)
+					}
+					l = lines[i+1]
+				}
+				at := strings.Index(l, summary)
+				if at < 0 {
+					t.Fatalf("summary %q not found after %q:\n%s", summary, synopsis, got)
+				}
+				if col >= 0 && at != col {
+					t.Errorf("summary %q starts at column %d, want %d:\n%s", summary, at, col, got)
+				}
+				col = at
+				break
+			}
+		}
+	}
+	if col < 0 {
+		t.Fatal("no command summaries found")
+	}
+	for _, l := range lines {
+		if utf8.RuneCountInString(l) > 80 {
+			t.Errorf("help line is %d columns, want at most 80: %q", utf8.RuneCountInString(l), l)
+		}
 	}
 }

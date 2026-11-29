@@ -12,10 +12,16 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/antavik/dash-cli/src/cmd"
+	_ "github.com/antavik/dash-cli/src/cmd/docsets"
+	_ "github.com/antavik/dash-cli/src/cmd/fts"
+	_ "github.com/antavik/dash-cli/src/cmd/page"
+	_ "github.com/antavik/dash-cli/src/cmd/search"
 	"github.com/antavik/dash-cli/src/internal/config"
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
@@ -159,17 +165,35 @@ Flags:
 Run "dash-cli help <command>" for command details.
 `
 
+// synopsisMax is the widest synopsis that shares a line with its summary in
+// the top-level help; a longer one puts its summary on the next line, so
+// one long command doesn't push every summary right (design §9).
+const synopsisMax = 40
+
 // printUsage prints the top-level help. The flags section is the fixed text
 // in usageTail (design §9), not fs.PrintDefaults.
 func printUsage(w io.Writer) {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprint(tw, "Usage: dash-cli [flags] <command>\n\nCommands:\n")
+	type line struct{ synopsis, summary string }
+	var lines []line
+	width := 0
 	for _, c := range cmd.All() {
 		for _, u := range c.Usage {
-			fmt.Fprintf(tw, "  %s\n", u)
+			synopsis, summary, _ := strings.Cut(u, "\t")
+			lines = append(lines, line{synopsis, summary})
+			if n := utf8.RuneCountInString(synopsis); n <= synopsisMax {
+				width = max(width, n)
+			}
 		}
 	}
-	_ = tw.Flush() // Nowhere to report a failed write of the help text.
+	fmt.Fprint(w, "Usage: dash-cli [flags] <command>\n\nCommands:\n")
+	for _, l := range lines {
+		synopsis := l.synopsis
+		if utf8.RuneCountInString(synopsis) > width {
+			fmt.Fprintf(w, "  %s\n", synopsis)
+			synopsis = ""
+		}
+		fmt.Fprintf(w, "  %-*s  %s\n", width, synopsis, l.summary)
+	}
 	fmt.Fprint(w, usageTail)
 }
 
