@@ -688,7 +688,7 @@ The test cases themselves are listed per task in the implementation plan. Each b
 
 - **`internal/dashapi/dashapitest`** follows glinet's `glinettest`. It is stdlib only (`testing` allowed) and imported only from tests. Both entry points use the same handler map.
   - `NewServer(t, handlers) *Server` starts a real `httptest` listener. `Server.URL` is used by command, MCP and regression tests.
-  - `NewTransport(t, handlers) *Transport` is an in-memory `http.RoundTripper` for synctest Service tests. `Transport.SetPort(n)` sets the one port that answers; requests to any other port get a dial error (`&net.OpError{Op: "dial", …ECONNREFUSED}`). It must be created inside the synctest bubble.
+  - `NewTransport(t, handlers) *Transport` is an in-memory `http.RoundTripper` for synctest Service tests. `Transport.SetPort(ports ...int)` sets the ports that answer, replacing any earlier set: before the first call every port answers, and `SetPort()` with no ports means Dash is down. Requests to any other port get a dial error (`&net.OpError{Op: "dial", …ECONNREFUSED}`). It must be created inside the synctest bubble.
   - Handlers are keyed by `"GET /docsets/list"`, the counterpart of glinet's `"module.function"`. A handler is a fixture name or `Block` (waits for the request context).
   - Both record the requests they receive (`Requests()`), so tests can assert which calls were made and how many.
   - `DefaultHandlers()` returns the captured fixtures, embedded from `dashapitest/testdata`. It also serves one synthetic page of about 120 KB, generated in code, for pagination tests.
