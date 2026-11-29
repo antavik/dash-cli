@@ -111,7 +111,7 @@ func TestStringListSet(t *testing.T) {
 			if err := fs.Parse(tt.args); err != nil {
 				t.Fatalf("Parse(%q) error = %v", tt.args, err)
 			}
-			if len(f.docsets) != len(tt.want) || !slices.Equal(f.docsets, tt.want) {
+			if !slices.Equal(f.docsets, tt.want) {
 				t.Errorf("Parse(%q) -d = %q, want %q", tt.args, f.docsets, tt.want)
 			}
 		})

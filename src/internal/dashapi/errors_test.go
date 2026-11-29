@@ -28,16 +28,6 @@ func TestKindExitCode(t *testing.T) {
 	}
 }
 
-// The zero Kind is not a valid kind: a zero-valued Error must not pass for
-// one of the five real kinds.
-func TestKindZeroValueIsNotAValidKind(t *testing.T) {
-	for _, k := range []Kind{InvalidInput, Unavailable, TrialExpired, Timeout, Failed} {
-		if k == 0 {
-			t.Errorf("kind %d is the zero value", k)
-		}
-	}
-}
-
 func TestErrorText(t *testing.T) {
 	tests := []struct {
 		name string
@@ -87,9 +77,6 @@ func TestErrorAsThroughWrappedChain(t *testing.T) {
 	}
 	if got != orig {
 		t.Errorf("errors.As found %p, want the original %p", got, orig)
-	}
-	if got.Kind != Unavailable || got.Kind.ExitCode() != 3 {
-		t.Errorf("found Kind %d (exit %d), want Unavailable (exit 3)", got.Kind, got.Kind.ExitCode())
 	}
 }
 

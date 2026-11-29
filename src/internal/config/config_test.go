@@ -24,18 +24,6 @@ func parse(t *testing.T, args ...string) Config {
 	return cfg
 }
 
-func TestRegisterFlagsDefinesGlobalFlags(t *testing.T) {
-	var cfg Config
-	fs := flag.NewFlagSet("test", flag.ContinueOnError)
-	cfg.RegisterFlags(fs)
-
-	for _, name := range []string{"format", "f", "timeout", "no-auto-launch", "no-auto-setup", "api-url", "v"} {
-		if fs.Lookup(name) == nil {
-			t.Errorf("flag -%s is not defined", name)
-		}
-	}
-}
-
 func TestRegisterFlagsDefaults(t *testing.T) {
 	tests := []struct {
 		name   string

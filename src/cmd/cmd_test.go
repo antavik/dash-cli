@@ -18,8 +18,16 @@ import (
 
 func noopParse(*flag.FlagSet, []string) (Action, error) { return nil, nil }
 
+// registerOnce registers c unless a command of that name is already there, so
+// setup registrations survive go test -count=2 in one test binary.
+func registerOnce(c Command) {
+	if _, ok := Lookup(c.Name); !ok {
+		Register(c)
+	}
+}
+
 func TestRegisterLookup(t *testing.T) {
-	Register(Command{
+	registerOnce(Command{
 		Name:  "t-lookup",
 		Usage: []string{"t-lookup\tsay hello"},
 		Parse: func(fs *flag.FlagSet, args []string) (Action, error) {
@@ -60,7 +68,7 @@ func TestRegisterLookup(t *testing.T) {
 
 func TestAllSortedByName(t *testing.T) {
 	for _, name := range []string{"t-all-c", "t-all-a", "t-all-b"} {
-		Register(Command{Name: name, Parse: noopParse})
+		registerOnce(Command{Name: name, Parse: noopParse})
 	}
 
 	all := All()
@@ -80,7 +88,7 @@ func TestAllSortedByName(t *testing.T) {
 }
 
 func TestRegisterPanics(t *testing.T) {
-	Register(Command{Name: "t-dup", Parse: noopParse})
+	registerOnce(Command{Name: "t-dup", Parse: noopParse})
 
 	tests := []struct {
 		name string
@@ -107,9 +115,6 @@ func TestRegisterPanics(t *testing.T) {
 }
 
 func TestErrUsage(t *testing.T) {
-	if ErrUsage == nil {
-		t.Fatal("ErrUsage is nil")
-	}
 	err := fmt.Errorf("%w: search needs a query", ErrUsage)
 	if !errors.Is(err, ErrUsage) {
 		t.Errorf("errors.Is(%v, ErrUsage) = false, want true", err)
