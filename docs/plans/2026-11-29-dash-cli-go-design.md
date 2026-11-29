@@ -20,7 +20,7 @@ This document designs **`dash-cli`**. It is a single static Go binary that:
 1. runs an **MCP server over stdio** (`dash-cli mcp`), the main way agents use it;
 2. exposes the same operations as **CLI commands** that print JSON (the default) or Markdown, for agents that work through a shell and for humans debugging.
 
-It is **not a web server** and never listens on a socket. Its only network traffic is outbound HTTP to Dash's API on loopback.
+It is **not a web server** and never listens on a socket. Its only network traffic is outbound HTTP on loopback: to Dash's API, and to the doc-server port that a `load_url` names (§7.1).
 
 **House style.** The code layout and conventions follow **`~/Repos/glinet-cli`**, the user's existing Go CLI:
 - one file per remote API call
@@ -101,6 +101,7 @@ flowchart LR
     end
     SVC --> PAGE["internal/page (pure)<br/>fragment · section · markdown · paginate"]
     CL -->|"loopback HTTP"| DAPI[("Dash API")]
+    CL -->|"page GET, load_url port"| DDOC[("Dash doc server")]
     RUN -->|"/usr/bin/open · /usr/bin/defaults"| OS[("macOS")]
 ```
 
@@ -171,7 +172,8 @@ flowchart LR
 // Every other file covers one endpoint and is named after its path, e.g. docsets_list.go for GET /docsets/list.
 type Client struct{ base url.URL; hc *http.Client }
 func New(base url.URL, rt http.RoundTripper) *Client // always wraps rt in the policy client (§7.1)
-func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) // body of a 200; otherwise classify's *Error
+func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]byte, error) // the only sender: c.hc, LimitReader, classify; body of a 200
+func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) // do on c.base + path + rawQuery
 func Printable(s string) string // replaces control and bidi runes with '?'; keeps '\n' and '\t' (§12)
 
 // health.go
@@ -275,14 +277,14 @@ Constants, not options: discovery wait 15 s, poll interval 200 ms, latch 30 s, h
 
 ## 6. Discovery (`dash/resolver.go`)
 
-Every operation runs through `s.withDash(ctx, fn)`. It derives `opCtx` from `ctx` with the `OpTimeout` deadline, finds Dash, and calls `fn` with an immutable `*dashapi.Client` bound to the base URL it found. The port is never cached: Dash rewrites `status.json` whenever it starts, so reading it each time always gives the current port. Only the result of the health check is remembered, for 60 s (§6.2).
+Every operation runs through `s.withDash(ctx, fn)`. It derives `opCtx` from `ctx` with the `OpTimeout` deadline, finds Dash, and calls `fn` with an immutable `*dashapi.Client` bound to the base URL it found (`Client.Page` uses its own target instead, §10.2). The port is never cached: Dash rewrites `status.json` whenever it starts, so reading it each time always gives the current port. Only the result of the health check is remembered, for 60 s (§6.2).
 
 ### 6.1 Resolution
 
 **Explicit override** (`-api-url`, env `DASH_API_URL`):
 - It must be `http`, a loopback host, a numeric port and an empty path. `localhost` is normalized to `127.0.0.1`. `dash.New` rejects anything else, and `cmd.WithService` reports that as a usage error (exit 2) for every command, `mcp` included.
 - The request goes straight to that URL: no status file, no health check, no Runner call.
-- A dial error becomes `Unavailable`, and the message names the URL.
+- A dial error becomes `Unavailable`, and the message names the URL. (A page request's dial error is `Failed` with the stale-URL hint instead; §10.2.)
 
 **Discovery** (no override):
 
@@ -328,10 +330,10 @@ flowchart TD
 - **Health cache (60 s).** The Service remembers the last port that passed the health check and when. A small mutex guards these two fields and is never held across I/O.
   - The probe skips `GET /health` when the port from `status.json` equals the remembered port and the check is less than 60 s old. The status file is still read on every operation, so a new port is always health-checked.
   - Every successful health check, on the fast path or in the poll, refreshes the entry.
-  - **Any failed request clears the entry**, so the next operation checks health again.
-  - **One re-run after a stale skip.** If the health request was skipped and the request then fails with a dial error (Dash quit within the last minute), the Service clears the entry and runs the operation once more from the probe. That run does a real health check and, if needed, the discovery cycle. It happens at most once per operation.
+  - **Any failed request clears the entry**, page requests included, so the next operation checks health again.
+  - **One re-run after a stale skip.** If the health request was skipped and `fn` returns a `*dashapi.Error` with `Kind == Unavailable` (Dash quit within the last minute), the Service clears the entry and runs the operation once more from the probe. Only API requests produce that kind for a dial error; `classify` maps a dial error on op `page` to `Failed` (§7.2), so a page never triggers the re-run. The Service never inspects `*net.OpError` itself. That run does a real health check and, if needed, the discovery cycle. It happens at most once per operation.
   - The cache lives in the process. It helps `dash-cli mcp`; a CLI command is a new process and always checks health.
-- **No other retry.** If Dash dies between a real health check and the request, the dial error becomes `Unavailable` and the next call rediscovers it.
+- **No other retry.** If Dash dies between a real health check and the request, the dial error becomes `Unavailable` (for a page: `Failed` with the stale hint) and the next call rediscovers it.
 - **Deadline:** `opCtx` covers the probe, the discovery cycle and the request. When it expires, the result is `Timeout`. The poll stops at 15 s or at the deadline, whichever is first; only the 15 s case trips the latch.
 
 ## 7. Dash HTTP client (`internal/dashapi`)
@@ -343,10 +345,10 @@ flowchart TD
 | `health.go` | `GET /health` | 2 s timeout. Identity rule (§6.1) |
 | `docsets_list.go` | `GET /docsets/list` | 404 → "no docsets installed" |
 | `docsets_enable_fts.go` | `GET /docsets/enable_fts?identifier` | 200 `{"message","identifier"}`. 404 → "docset not found". 400 "Full-text search is not supported for this docset" → not supported (Q10) |
-| `search.go` | `GET /search?query&docset_identifiers&search_snippets=true\|false&max_results` | Drop `{}` entries **in the raw JSON**. A top-level `message` becomes `Message`. Dash returns up to `max_results + 1` entries; keep the first `max_results` |
+| `search.go` | `GET /search?query&docset_identifiers&search_snippets=true\|false&max_results` | Drop `{}` entries **in the raw JSON**. A top-level `message` becomes `Message`. Dash returns up to `max_results + 1` entries, the extra one possibly `{}`: drop `{}` first, then keep the first `max_results` |
 | `page.go` | `GET <checked target>` (§10.2): the doc server, on the `load_url`'s own port | 16 MiB limit. 404 or a dial error → stale `load_url` |
 
-**Two servers (found in M0).** Dash serves its API on the port in `status.json` and documentation pages from a second loopback server. That server's port appears only in `load_url`s. It starts on the first search after Dash launches and gets a new port on every launch (50810 → 51090 in M0), while page paths stay valid. The API port answers 501 for every `/Dash/…` path; the doc server answers 404 for the API endpoints and serves nothing outside `/Dash/`.
+**Two servers (found in M0).** Dash serves its API on the port in `status.json` and documentation pages from a second loopback server, on both `127.0.0.1` and `::1`. That server's port appears only in `load_url`s. In M0 it started on the first search after Dash launched and got a new port after a relaunch (50810 → 51090), while page paths stayed valid and the API port stayed the same. The API port answers 501 for every `/Dash/…` path; in M0 the doc server answered 404 for the API endpoints and for `/`. It also stayed up while the API was turned off. Whether it is ready by the time the first `/search` response arrives is checked live in plan T4.3.
 
 Adding a Dash endpoint means adding one file here, one fixture in `dashapitest/testdata`, and one row in this table.
 
@@ -357,22 +359,23 @@ Adding a Dash endpoint means adding one file here, one fixture in `dashapitest/t
 
 ### 7.2 Error table (`classify` in `client.go`)
 
-`classify(op, status, body, err)` is the only place that matches status codes or body text. It is table-tested against fixtures **captured from a real Dash** in M0. The trial-expired body is synthetic: Python's literal "API access blocked due to Dash trial expiration".
+`classify(op, status, body, err)` is the only place that matches status codes or body text. Rows are matched op first: a row naming an op wins over a general row. It is table-tested against fixtures **captured from a real Dash** in M0. The trial-expired body is synthetic: Python's literal "API access blocked due to Dash trial expiration".
 
 | Trigger | Kind | Exit | Hint |
 |---|---|---|---|
 | blank query or identifier, `max_results` ∉ [1,1000], offset < 0, arguments that don't decode, invalid `format` param | InvalidInput | 2 | none; the message states the rule |
 | `load_url` rejected by the policy | InvalidInput | 2 | "Use a load_url returned by a search (`search_documentation` / `dash-cli search`)." |
-| discovery failed, latch tripped, dial error, `open` failed, opt-outs prevented setup | Unavailable | 3 | "Enable Dash → Settings → Integration (restart Dash if just enabled). Is Dash installed? Run with `-v` to see discovery steps." |
+| discovery failed, latch tripped, dial error on an API request (every op except `page`), `open` failed, opt-outs prevented setup | Unavailable | 3 | "Enable Dash → Settings → Integration (restart Dash if just enabled). Is Dash installed? Run with `-v` to see discovery steps." |
 | `UnsupportedRunner` (not macOS) | Unavailable | 3 | "Set -api-url / DASH_API_URL to a reachable Dash API." |
 | 403 + "trial expiration" | TrialExpired | 4 | "Dash trial expired; purchase at kapeli.com/dash. Do not retry." |
 | `OpTimeout` exceeded | Timeout | 5 | "Dash may be busy or indexing; retry." |
-| search 400 "Docset with identifier … not found"; enable_fts 404, or 400 without "not supported" | Failed | 1 | "List installed docsets (`list_installed_docsets` / `dash-cli docsets`) and use the exact identifier." |
+| search 400 "Docset with identifier … not found"; enable_fts 404 "Docset not found", or 400 without "not supported" | Failed | 1 | "List installed docsets (`list_installed_docsets` / `dash-cli docsets`) and use the exact identifier." |
 | enable_fts 400 "Full-text search is not supported for this docset" | Failed | 1 | "This docset does not support full-text search; its `full_text_search` is \"not supported\"." |
 | search 400 "No docsets found" | Failed | 1 | "Pass valid docset identifiers, or enable snippet search (`search_snippets=true` / omit `-no-snippets`)." |
-| list 404 | Failed | 1 | "Ask the user to install docsets in Dash → Settings → Downloads." |
+| list 404 with "No docsets installed" | Failed | 1 | "Ask the user to install docsets in Dash → Settings → Downloads." |
 | page 404, or a dial error on the page's port (Dash relaunched; §7.1) | Failed | 1 | "The load_url is stale; search again." |
-| any other status (including 403 without the trial text), decode error, oversized body, 3xx | Failed | 1 | none; the message holds the status and the first 512 bytes of the body, through `Printable` |
+| page 501 (the `load_url` names the API port, not the doc server) | Failed | 1 | the `load_url` policy hint above |
+| any other status (including 403 without the trial text, and a 404 whose body matches none of the rows above, e.g. `-api-url` pointing at the doc server), decode error, oversized body, 3xx | Failed | 1 | none; the message holds the status and the first 512 bytes of the body, through `Printable` |
 
 All rows set IsError in MCP. An invalid `-api-url`, `-format` or `-timeout` is a usage error at startup (exit 2), not a row here.
 
@@ -468,7 +471,8 @@ For a failure in steps 2 or 3, `out` is the zero value of `O` with `WithError` a
 | Dash `message` and "Nothing found…" | in `error` | in `warning` | ⚠️ semantic change (approved) |
 | Failures | `error` field, `isError` never set, FTS returns `false` | `error` field **and** `isError: true` on every failure | ⚠️ stricter signal |
 | Bad argument types | pydantic validation error | `InvalidInput` with the `error` key | ✅ same class, different text |
-| `load_url` accepted | any string starting with `http://127.0.0.1`; that URL's port is dialed | literal loopback hosts and the `/Dash/` allowlist only; that URL's port is dialed too, because only `load_url`s carry the doc server's port (§7.1) | ⚠️ stricter (security fix) |
+| `load_url` accepted | any string starting with `http://127.0.0.1`; that URL's port is dialed | literal loopback hosts and the `/Dash/` allowlist only; that URL's port is dialed too, because only `load_url`s carry the doc server's port (§7.1) | ⚠️ stricter than Python (security fix); wider than v7.2 (§10.2) |
+| Page fetch | no discovery: the `load_url` is fetched directly | discovery (and, if needed, launch and setup) runs first | ⚠️ more side effects; user's choice (§10.2) |
 | `max_results` | passes Dash's `max_results + 1` entries through | at most `max_results` | ⚠️ fix |
 | Page size | whole page | paginated at about 50 KB per call; follow `next_offset` | ⚠️ a client that ignores `truncated` gets part of the page |
 | Page content | html2text | html-to-markdown v2, plus the heading and `<a name>` rules | ⚠️ same intent, different Markdown |
@@ -603,8 +607,8 @@ Run "dash-cli help <command>" for command details.
 
 The URL itself:
 - `url.Parse` succeeds; scheme is `http`; `User == nil`; `Opaque == ""`.
-- The hostname is literally `127.0.0.1`, `::1` or `localhost`. This fails closed on `127.1`, `0x7f.1`, `2130706433`, a trailing dot, `[::ffff:127.0.0.1]` and zone IDs.
-- The port is present and numeric. It is the doc server's port and is kept (§7.1).
+- The hostname is literally `127.0.0.1`, `::1` or `localhost`. This fails closed on `127.1`, `0x7f.1`, `2130706433`, a trailing dot, `[::ffff:127.0.0.1]` and zone IDs. `localhost` is normalized to `127.0.0.1`, so no name from the input ever reaches the resolver.
+- The port is present, decimal, 1–65535, with no leading zero. It is the doc server's port and is kept (§7.1).
 
 The decoded path:
 - is valid UTF-8 (this rejects overlong `%c0%ae`);
@@ -615,11 +619,16 @@ The decoded path:
 
 A trailing `/` is allowed.
 
-**Phase 2: send, after discovery.** Discovery still runs first, so Dash is up, and launched if needed. `Check` rebuilds the target from its checked parts: `url.URL{Scheme: "http", Host: <checked host:port>, Path: <decoded path>, RawQuery: u.RawQuery}`, without the fragment. Go re-escapes the path. `dashapi.Client.Page(ctx, target)` sends the `GET`, and refuses a target whose host is not a loopback literal.
+**Output of phase 1.** `Check` returns the target rebuilt from its checked parts: `url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded path>, RawQuery: u.RawQuery}`, without the fragment. It never copies `u.Host`.
 
-A dial error on the page's port means Dash relaunched and the doc server moved. It becomes `Failed` with the stale-URL hint. It is not a discovery failure: it neither clears the health cache nor triggers the §6.2 re-run.
+**Phase 2: send, after discovery.** Discovery still runs first (the user's choice; Python does not), so Dash is up, and launched if needed. `dashapi.Client.Page(ctx, target)` refuses a host other than the two IP literals, then sends the `GET` through the same `do` path as every API call (§5.1). Go re-escapes the path.
 
-What this still allows: a `load_url` can make dash-cli `GET` a `/Dash/…` path on any loopback port. Python allowed any path on any `127.0.0.1` port. The API port answers 501 on `/Dash/` paths, so a `load_url` aimed at it can't reach an API endpoint.
+**Failures.** A dial error on the page's port means Dash relaunched and the doc server moved. `classify` makes it `Failed` with the stale-URL hint (§7.2). Like any failed request it clears the health entry, and it never triggers the §6.2 re-run, which keys on `Unavailable`. Consequences:
+- Within 60 s of Dash quitting, `LoadPage` reports a stale `load_url` and does not relaunch Dash; the next search relaunches it through the re-run.
+- When Dash is down, `LoadPage` launches it (a side effect), but the new Dash has no doc server until a search, so an old `load_url` still ends with the stale hint.
+- When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: with `-no-auto-setup` it fails `Unavailable`, and with setup on it writes the API pref first.
+
+**What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` already rejects control characters in the query; no further query validation is done.
 
 **`FuzzCheck`:**
 - Seeds: every case above, plus `/Dash/../docsets/enable_fts`, `/Dash/%2e%2e/…`, `/Dash/..%2F…`, `/Dash/%252e%252e/…`, `/Dash/%c0%ae%c0%ae/…` and backslash variants.
@@ -648,12 +657,12 @@ What this still allows: a `load_url` can make dash-cli `GET` a `/Dash/…` path 
 
 | Threat | Mitigation |
 |---|---|
-| Prompt-injected `load_url` to another host | literal loopback host check, target rebuilt from checked parts, no redirects, `Proxy=nil`. Residual: a `/Dash/…` GET on any loopback port (§10.2) |
+| Prompt-injected `load_url` to another host | literal loopback host check (`localhost` normalized, never resolved), target rebuilt from checked parts, no redirects, `Proxy=nil`. Residual: one `/Dash/…` GET with any query to any loopback port, whose response is returned; open and closed ports can be told apart (§10.2) |
 | Prompt-injected `load_url` to a state-changing endpoint (dot segments, encoded or double-encoded separators, overlong UTF-8) | decoded-path rules, allowlist and denylist, rebuild from the decoded path, fuzz invariant, M0 gate on real URLs |
 | Injected URL that triggers launch or pref writes | phase 1 runs before discovery |
 | Command injection, PATH hijack | fixed argv, absolute binary paths, no shell |
 | Terminal or bidi injection from Dash text | `Printable` |
-| Another process on a stale port | health identity check, at most 60 s old; any failed request clears it (robustness only; any local process could fake it) |
+| Another process on a stale port | API port: health identity check, at most 60 s old; any failed request clears it (robustness only; any local process could fake it). Doc port: none; the `load_url`'s port is trusted, as in Python (§10.2) |
 | Memory exhaustion | `LimitReader(limit+1)`, pagination, fixed budget |
 | stdio stream corruption | forbidigo, IOTransport over `cmd.IO`, captured Runner output, `recover`, the `mcp.txtar` session |
 | Unexpected pref writes | at most once per latch window, WARN log, `-no-auto-setup`, honest annotations |
@@ -770,7 +779,7 @@ Clients without a shell use MCP.
 | Q4 | SDK facts the design relies on | **Resolved in M0** (go-sdk v1.8.0): raw `AddTool` passes `IsError` and a `json.RawMessage` `StructuredContent` through unchanged. `jsonschema.For` gives `["null","string"]` / `["null","integer"]` / `["null","array"]` for `*string`, `*int` and slices, marks **every** field required and sets `additionalProperties: false`; that's why input schemas are hand-written literals. A non-JSON stdout line fails the client's `initialize` ("invalid character …"). `Server.Run` returns nil when stdin closes. The SDK negotiates `2026-07-28` and supports back to `2024-11-05`; what Claude Code sends is checked in plan T4.3 (e). The plan's SDK names (`mcp.ToolHandler`, `CallToolRequest.Params.Arguments`, `IOTransport`, `CommandTransport`, `NewInMemoryTransports`) are correct |
 | Q5 | Does a running Dash pick up `defaults write` live? | **Resolved in M0:** yes, within 1 s (§6.1) |
 | Q8 | Which result copy the client counts toward its output limit | not blocking: the halved budget is safe either way. Check with Claude Code and Claude Desktop in M4; it can only loosen the budget |
-| Q9 | Does Dash resolve `..`, `%2e%2e`, `%252e%252e`, `%c0%ae`? | **Resolved in M0:** no. The doc server answers 404 for `..`, `%2e%2e` and `%252e%252e` and 500 for `%c0%ae`; the API port answers 501 for all of them. Phase 1 rejects them regardless |
+| Q9 | Does Dash resolve `..`, `%2e%2e`, `%252e%252e`, `%c0%ae`? | **Resolved in M0:** no. Against a real page on the doc server, `/Dash/<id>/x/../<page>`, `x/%2e%2e/`, `x/%252e%252e/` and `./` all answer 404 while `<page>` answers 200; `%c0%ae` answers 500. The API port answers 501 for all of them. Phase 1 rejects them regardless |
 | Q10 | `enable_fts` response for an "FTS not supported" docset | **Resolved in M0:** 400 "Full-text search is not supported for this docset"; it gets its own hint (§7.2) |
 
 **Q1, resolved: a new local repo, `~/Repos/dash-cli`, in bare-clone and worktree layout** (the same layout as glinet-cli and dash-mcp-server).
@@ -849,3 +858,4 @@ The order is strict: M0 → M1 → M2 → M3 → M4. If a spike result or a revi
 - **Pages come from a second server.** Dash serves documentation pages from a doc server whose port appears only in `load_url`s and changes on every launch; the API port answers 501 for `/Dash/` paths (§7.1). The page request therefore goes to the `load_url`'s own loopback port, as in Python, after the same static checks. `Check` now returns the target URL and `Client.Page` takes it (§5.1, §10.2). A dial error on that port means the `load_url` is stale (§7.2). The user chose this over learning the doc port with an extra search.
 - **Smaller findings:** the health identity is `status == "ok"` (§6.1); Dash picks up the prefs write live (Q5); `status.json` outlives Dash; Dash returns one result more than `max_results`, so the client clips (§7.1, §8.4); `enable_fts` on an unsupported docset is a 400 with its own hint (Q10, §7.2); Dash resolves no dot segments (Q9); the SDK facts hold (Q4).
 - **Test fake:** serves API and pages on one port (§14.2).
+- **`check` review of v7.3 (NEEDS WORK, all applied):** the §6.2 re-run now keys on `Kind == Unavailable`, and a page dial error is `Failed`, so it can't trigger it; page failures clear the health entry like any other. `Client.do` is the one sender, so pages keep the body limit and `classify`. `Check` normalizes `localhost`, never copies `u.Host`, and range-checks the port. §10.2 and §13 state the residual risk in full (query string, response returned, port probing, no identity on the doc port). 404 rows match on body text; a page 501 gets the policy hint. Q9 re-probed against a real page. The user kept discovery before page fetches after seeing that Python skips it; §8.4 and §10.2 record the consequences.

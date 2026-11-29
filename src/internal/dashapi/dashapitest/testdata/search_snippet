@@ -1,2 +1,2 @@
 200 application/json
-{"results":[{"language":"Python","load_url":"http:\/\/127.0.0.1:51090\/Dash\/dash-snippet\/1","name":"Python print dashclispike","type":"Snippet"}]}
+{"results":[{"language":"Python","load_url":"http:\/\/{{DASH_ADDR}}\/Dash\/dash-snippet\/1","name":"Python print dashclispike","type":"Snippet"}]}

@@ -37,7 +37,7 @@ The routing rules for `NOT_TESTABLE`, `BLOCKED` and test-quality escalations are
 - **Dependencies** are added by the main agent, never by `make`: at the start of the milestone that first imports them (M1, M3), before any task of that milestone runs. The one exception is testscript in M0, added at the start of T0.4b, because `make check` already runs in T0.2e and `go mod tidy -diff` rejects an unused requirement. The main agent runs `go mod tidy` before each milestone's `make check`.
 - **Parallel work:** only the two pairs marked ∥ may run at the same time: T1.2 ∥ T1.3a–b, and T3.1–T3.2 ∥ T3.3. Everything else runs in the order listed.
 - **Goldens:** `test` writes the test that reads them and its `-update` flag, but not the golden files. `make` creates and updates the files only with `go test ./src/internal/<pkg> -update`. `check` reviews the golden diff.
-- **Real Dash:** no automated test ever runs `/usr/bin/open` or `/usr/bin/defaults`. Unit tests use `FakeRunner`; regression scripts always run with `DASH_API_URL` set. **No test under `src/cmd`, `src/internal/mcpserver` or `src` runs an action with an empty API URL**, because that would start real discovery. Steps that touch the user's Dash (T0.3, T4.2, T4.3) run only with the user present.
+- **Real Dash:** no automated test ever runs `/usr/bin/open` or `/usr/bin/defaults`. Unit tests use `FakeRunner`; regression scripts always run with `DASH_API_URL` set. **No test under `src/cmd`, `src/internal/mcpserver` or `src` runs an action with an empty API URL**, because that would start real discovery. Steps that touch the user's Dash (T0.3, T4.2, T4.3) run only with the user present. **Page tests build `load_url`s only from the fake's address**, never from a captured port (a live Dash or another process may listen on 50810 or 51090); captured search fixtures carry the placeholder `{{DASH_ADDR}}`, which the fake replaces with its own address.
 - **Style:** standard `testing`, table-driven with `t.Run`, no testify. Code follows `~/Repos/glinet-cli/main/src` (the house style). Module path is `github.com/antavik/dash-cli`; packages live under `src/`.
 - **Merging:** at milestone exit the main agent reports the result and asks the user before merging the branch into `main`. Nothing is pushed until a remote exists and the user asks.
 
@@ -216,9 +216,9 @@ const Block = "block"
 func DefaultHandlers() Handlers
 type Request struct { Method, Path, RawQuery string; Port int }
 func NewServer(t testing.TB, h Handlers) *Server       // Server.URL; Server.Requests() []Request
-func NewTransport(t testing.TB, h Handlers) *Transport // http.RoundTripper; SetPort(int); Requests() []Request
+func NewTransport(t testing.TB, h Handlers) *Transport // http.RoundTripper; SetPort(ports ...int); Requests() []Request
 ```
-Route lookup: exact `"METHOD /path"` first, then the longest key that ends in `/` and is a prefix of the path (for pages under `/Dash/`). No match → 404.
+Route lookup: exact `"METHOD /path"` first, then the longest key that ends in `/` and is a prefix of the path (for pages under `/Dash/`). No match → 404. The fake serves API routes and pages on one port (design §14.2); `{{DASH_ADDR}}` in a fixture body is replaced with the address the request was sent to (`host:port`). `Transport.SetPort(ports ...int)` sets the ports that answer; a refused request is **not** recorded in `Requests()`, as with a real socket.
 
 ## 3. M0 — skeleton, real-Dash spike, fake Dash
 
@@ -392,7 +392,7 @@ func envOr(key, fallback string) string { if v := os.Getenv(key); v != "" { retu
     | `forbidden_403` | 403 without the trial text |
     | `error_500` | 500 with a short body |
     | `docsets_list_404` | the "no docsets installed" 404 (capture it instead if possible) |
-    | `health_no_key`, `health_extra_key`, `health_not_json` | 200 bodies for the identity rule |
+    | `health_no_key`, `health_extra_key`, `health_not_json`, `health_not_ok` | 200 bodies for the identity rule |
     | `malformed_json` | 200 with a cut-off JSON body |
     | the `enable_fts` status not captured in step 6 | 404 or 400 |
     | `search_special_chars` | a search hit whose name and description contain `<`, `&`, a backtick and a newline |
@@ -424,7 +424,8 @@ func envOr(key, fallback string) string { if v := os.Getenv(key); v != "" { retu
 - [ ] `fixtures.go` embeds `testdata/` and parses a fixture by name into status, content type and body.
 - [ ] `DefaultHandlers()` maps each route to its happy-path fixture, and maps `GET /Dash/big/page.html` to a page of about 120 KB generated in code: numbered sections, each a heading with `id="sN"` followed by paragraphs.
 - [ ] `NewServer` serves the handlers on a real `httptest` listener and closes with the test.
-- [ ] `NewTransport` serves the same handlers in memory. Before `SetPort` any port answers. After `SetPort(n)` only port `n` answers; any other port returns `&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}`.
+- [ ] `NewTransport` serves the same handlers in memory. Before `SetPort` any port answers. After `SetPort(a, b, …)` only those ports answer; any other port returns `&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}` and is not recorded in `Requests()`.
+- [ ] `{{DASH_ADDR}}` in a served body is replaced with the request's `host:port`, on both entry points.
 - [ ] `Block` waits until the request context ends, then returns the context's error.
 - [ ] An unknown route returns 404. A route mapped to another fixture serves that fixture. Prefix routes work for `/Dash/…`.
 - [ ] `Requests()` returns the received requests in order and is safe for concurrent use.
@@ -478,7 +479,9 @@ Worktree: `feat-m1-client`. Main agent first, before any task starts: `go get go
 - [ ] `New(base, nil)` uses a clone of `http.DefaultTransport` with `Proxy == nil`.
 - [ ] A 302 is not followed and becomes `Failed`.
 - [ ] A body of `limit+1` bytes becomes `Failed` (8 MiB for JSON, 16 MiB for HTML).
-- [ ] A request to a closed `httptest.Server` (real socket) becomes `Unavailable` with `HintEnableDash`; the message contains the base URL.
+- [ ] A request to a closed `httptest.Server` (real socket) becomes `Unavailable` with `HintEnableDash`; the message contains the request URL.
+- [ ] The same dial error on op `page` becomes `Failed` with `HintStaleURL` (design §7.2 rows are matched op first).
+- [ ] A page 501 becomes `Failed` with `HintUseSearchURL`. A 404 whose body matches no row (`page_404` served as the list or enable_fts response) becomes a generic `Failed` with status and body, no hint.
 - [ ] A 403 without the trial text (`forbidden_403`) becomes `Failed`, not `TrialExpired`.
 - [ ] A context deadline becomes `Timeout` with `HintRetry`; `context.Canceled` is returned as is.
 - [ ] `classify` maps every HTTP row of design §7.2 to the listed kind and hint, using the T0.3 fixture bodies.
@@ -488,34 +491,36 @@ Worktree: `feat-m1-client`. Main agent first, before any task starts: `go get go
 **Code context**
 ```go
 // unexported, shared by the endpoint files.
+// do is the only sender: c.hc, LimitReader(limit+1), classify. Body of a 200, else classify's *Error.
+func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]byte, error)
 // get sends GET base+path?rawQuery and returns the body of a 200. Any other outcome
 // is classify's *Error, or the caller's context.Canceled as is.
 func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error)
 func classify(op string, status int, body []byte, err error) *Error
 ```
-`get` builds the request URL as `url.URL{Scheme, Host, Path: path, RawQuery: rawQuery}` and never concatenates strings. Endpoint files call `classify(op, 200, body, decodeErr)` themselves only for a decode error. `op` is one of `health`, `docsets_list`, `enable_fts`, `search`, `page`; `classify` uses it to pick the row (a 404 means different things per endpoint). Dial errors: `var oe *net.OpError; errors.As(err, &oe) && oe.Op == "dial"`.
+`get` is `do` on `url.URL{Scheme, Host: c.base.Host, Path: path, RawQuery: rawQuery}`; no code concatenates URL strings. `Page` (T1.2) calls `do` with its own target. Endpoint files call `classify(op, 200, body, decodeErr)` themselves only for a decode error. `op` is one of `health`, `docsets_list`, `enable_fts`, `search`, `page`; `classify` uses it to pick the row (a 404 means different things per endpoint). Dial errors: `var oe *net.OpError; errors.As(err, &oe) && oe.Op == "dial"`.
 
 **Test design.** One table of (op, fixture) → (kind, hint), run through `get` against `dashapitest.NewServer`. The redirect case uses a raw `httptest.Server` that answers 302 **with a `Location` header** pointing at a second handler, and asserts the second handler is never hit (a 302 without `Location` would pass even with redirects on). The size case calls `get` with a small `limit`. Do not test `net/http` itself.
 
-**Integration contract.** T1.2 calls `get` and `classify`; the Service (T2.1a) relies on `Unavailable` for dial errors and on `Timeout` vs `context.Canceled`.
+**Integration contract.** T1.2 calls `get`, `do` and `classify`. The Service (T2.1a) relies on `Unavailable` for API dial errors, and the §6.2 re-run (T2.1d) keys on `Kind == Unavailable`, never on `*net.OpError`. It also relies on `Timeout` vs `context.Canceled`.
 
 ### T1.2 ∥ `dashapi` endpoint files
 
 **Task.** One file per endpoint: build the request, decode the wire JSON, sanitize, return the public type. `health.go` first; run its tests before writing the others.
 
-**Files to modify:** `src/internal/dashapi/{health.go,docsets_list.go,docsets_enable_fts.go,search.go,page.go}` (two exist with types only) · **Test files:** one `<file>_test.go` per file (create) · **Contracts:** C2, C3
+**Files to modify:** `src/internal/dashapi/{health.go,docsets_list.go,docsets_enable_fts.go,search.go,page.go}` (two exist with types only), `errors.go` (add `HintFTSUnsupported`) · **Test files:** one `<file>_test.go` per file (create), `errors_test.go` (add the hint row) · **Contracts:** C2, C3
 
 **Acceptance criteria**
 
 | File | Criteria |
 |---|---|
-| `health.go` | - [ ] 200 with the identity key → nil. - [ ] 200 with an extra key → nil. - [ ] 200 without the key, or not JSON → error. - [ ] 500 → error. - [ ] Uses a 2 s timeout of its own inside the caller's context |
+| `health.go` | - [ ] 200 with `status` `"ok"` (`health_200`) → nil. - [ ] Same with an extra key (`health_extra_key`) → nil. - [ ] 200 without the key (`health_no_key`), with `status` ≠ `"ok"` (`health_not_ok`), or not JSON → error. - [ ] 500 → error. - [ ] Uses a 2 s timeout of its own inside the caller's context |
 | `docsets_list.go` | - [ ] 200 → parsed docsets; text fields passed through `Printable`; `notice` is null or a string. - [ ] 404 → `Failed` + `HintInstallDocsets`. - [ ] Malformed JSON → `Failed` |
 | `docsets_enable_fts.go` | - [ ] 200 (`enable_fts_200`) → nil. - [ ] 404 (`enable_fts_404`), and a 400 without "not supported" → `Failed` + `HintListDocsets`. - [ ] `enable_fts_unsupported` (400 "Full-text search is not supported for this docset") → `Failed` + `HintFTSUnsupported` (new constant in `errors.go`, plus its row in the hint-text test). - [ ] The identifier is URL-encoded in the query |
-| `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] More than `MaxResults` entries from Dash (it sends `max_results + 1`) → the first `MaxResults` only. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
+| `search.go` | - [ ] The query string is exactly `query`, `docset_identifiers` (verbatim), `search_snippets=true\|false`, `max_results`. - [ ] Text fields of every result, and `message`, pass through `Printable` (use `search_special_chars` plus a control character). - [ ] `[{}]` → empty results. - [ ] More than `MaxResults` entries from Dash (it sends `max_results + 1`) → `{}` entries dropped first, then the first `MaxResults` kept. - [ ] A top-level `message` → `Message`. - [ ] 400 "Docset with identifier … not found" → `Failed` + `HintListDocsets`. - [ ] 400 "No docsets found" → `Failed` + `HintSelectDocsets`. - [ ] 403 trial fixture → `TrialExpired`. - [ ] Optional fields stay `nil` when absent |
 | `page.go` | - [ ] The request goes to `target`'s host and port, not the client's base, with the path re-escaped by Go and the raw query unchanged: same order, same escaping. - [ ] A target whose host is not `127.0.0.1`, `::1` or `localhost` → `InvalidInput` + `HintUseSearchURL`, no request. - [ ] 404 → `Failed` + `HintStaleURL`. - [ ] A dial error on the target's port → `Failed` + `HintStaleURL` (not `Unavailable`). - [ ] A body over 16 MiB → `Failed` |
 
-**Code context.** The Python request code (`list_installed_docsets`, `search_documentation`, `enable_docset_fts`, `load_documentation_page` in `server.py`), pasted by the main agent from the copy kept in T0.3 step 13. Endpoints build their query with `url.Values` and pass `q.Encode()` to `get`; `page.go` passes the caller's raw query as it is.
+**Code context.** The Python request code (`list_installed_docsets`, `search_documentation`, `enable_docset_fts`, `load_documentation_page` in `server.py`), pasted by the main agent from the copy kept in T0.3 step 13. Endpoints build their query with `url.Values` and pass `q.Encode()` to `get`; `page.go` calls `do(ctx, "page", target, 16<<20)` after the loopback check, so the raw query goes out as it is.
 
 **Test design.** Each test builds a `Client` on `dashapitest.NewServer` with one route overridden and asserts on `Requests()` for the query string. Do not re-test `classify` rows already covered in T1.1 beyond one wiring assert per endpoint.
 
@@ -577,17 +582,17 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 **Files to modify:** `src/internal/dash/urlpolicy.go` (create) · **Test file:** `src/internal/dash/urlpolicy_test.go` (create); `testdata/load_urls.txt` exists from T0.3
 
 **Acceptance criteria**
-- [ ] One accept or reject row per bullet of design §10.2: scheme, userinfo, opaque, host literals (`127.0.0.1`, `::1`, `localhost` accepted; `127.1`, `0x7f.1`, `2130706433`, trailing dot, `[::ffff:127.0.0.1]`, zone IDs rejected), a missing or non-numeric port, invalid UTF-8, `\`, `//`, `.` and `..` segments, leftover `%2e` / `%2f` / `%5c` in any case, outside the allowlist, API endpoints.
+- [ ] One accept or reject row per bullet of design §10.2: scheme, userinfo, opaque, host literals (`127.0.0.1`, `::1`, `localhost` accepted; `127.1`, `0x7f.1`, `2130706433`, trailing dot, `[::ffff:127.0.0.1]`, zone IDs rejected), a missing, non-numeric, zero, above-65535 or leading-zero (`080`) port, `localhost` → target host `127.0.0.1`, invalid UTF-8, `\`, `//`, `.` and `..` segments, leftover `%2e` / `%2f` / `%5c` in any case, outside the allowlist, API endpoints.
 - [ ] A trailing `/` is accepted.
 - [ ] Every URL in `load_urls.txt` is accepted.
 - [ ] A rejection is a `*dashapi.Error` with `InvalidInput` and `HintUseSearchURL`.
-- [ ] The returned target has scheme `http`, the input's host and port, the decoded path, the input's raw query, and no fragment.
+- [ ] The returned target has scheme `http`, host `127.0.0.1:<port>` or `[::1]:<port>` (never `u.Host` copied), the decoded path, the input's raw query, and no fragment.
 - [ ] `FuzzCheck` with the §10.2 seeds: for every accepted input, the target's path after decoding and dot-segment removal equals the checked path and keeps the allowlist prefix; and `target.String()` parses back to the input's loopback host and port.
 
 **Code context**
 ```go
 // Check runs before any discovery or side effect. target is rebuilt from the checked parts:
-// url.URL{Scheme: "http", Host: u.Host, Path: <decoded u.Path>, RawQuery: u.RawQuery}.
+// url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: u.RawQuery}.
 func Check(raw string) (target url.URL, err error)
 ```
 
@@ -774,8 +779,10 @@ Flow: the full design §6.1 diagram.
 - [ ] The port in `status.json` changes within the 60 s → the new port is health-checked before use.
 - [ ] A successful health check during the discovery poll fills the cache.
 - [ ] A request that fails (for example the search 400 fixture) clears the entry: the next call checks health.
-- [ ] Stale skip: health cached, then the port stops answering → the request's dial error clears the entry and the operation runs once more from the probe; with Dash back on a new port (via `FakeRunner`) the call succeeds.
-- [ ] The re-run happens at most once per operation: a dial error on the second attempt → `Unavailable`.
+- [ ] Stale skip: health cached, then the port stops answering → the request's `Unavailable` clears the entry and the operation runs once more from the probe; with Dash back on a new port (via `FakeRunner`) the call succeeds.
+- [ ] Same-port relaunch (what real Dash does): health cached, Dash down then back on the same port within 60 s → the call succeeds with no re-run.
+- [ ] Health skipped and `fn` returns `&dashapi.Error{Kind: Failed, Hint: HintStaleURL, Err: &net.OpError{Op: "dial"}}` → `fn` runs once, no new `/health`, the error is returned unchanged, and the entry is cleared.
+- [ ] The re-run happens at most once per operation: `Unavailable` on the second attempt → `Unavailable`.
 - [ ] A dial error after a **real** health check (not skipped) → `Unavailable`, no re-run.
 - [ ] Override mode never sends `/health` and never touches the cache.
 - [ ] 10 concurrent calls with Dash up and an empty cache all succeed with no data race.
@@ -801,7 +808,7 @@ Flow: the full design §6.1 diagram.
 |---|---|
 | `list_docsets.go` | - [ ] Returns all docsets with `Total` set. - [ ] The list budget is the per-copy budget minus the estimate of the empty result (the envelope). - [ ] With a lowered budget: `Truncated` true, `Total` is the full count. - [ ] `Docsets` is never nil. - [ ] On failure: full-shape Out, `Error` = `Text()` |
 | `search.go` | - [ ] `SearchSnippets` nil → true; `MaxResults` nil → 100. - [ ] Blank query, blank identifiers (after `TrimSpace`), `MaxResults` outside 1..1000 → `InvalidInput` with no hint, with **no** HTTP request and no Runner call. - [ ] Dash `message` → `Warning`, no error. - [ ] No results and a query containing a space → `Warning` "Nothing found. Try to search for fewer terms."; a single-word miss → no warning. - [ ] With a lowered budget: `Truncated` true and a warning that says how many were kept |
-| `load_page.go` | - [ ] A URL rejected by `Check` → `InvalidInput` with `HintUseSearchURL`, with **no** Runner call and **no** HTTP request (not even `/health`). - [ ] Negative offset → `InvalidInput`, same guarantee. - [ ] Discovery runs first (in override mode, nothing), then the page request goes to the `load_url`'s own port. - [ ] A dial error on that port → `Failed` + `HintStaleURL`, with no re-run and the health cache untouched. - [ ] With a fragment → only the matching section is converted. - [ ] Content passes through `Printable`. - [ ] `/Dash/big/page.html`: following `NextOffset` from 0 until nil returns chunks that join to the full Markdown; `Truncated` is true on all but the last. - [ ] `LoadURL` echoes the input, on success and on every failure |
+| `load_page.go` | - [ ] A URL rejected by `Check` → `InvalidInput` with `HintUseSearchURL`, with **no** Runner call and **no** HTTP request (not even `/health`). - [ ] Negative offset → `InvalidInput`, same guarantee. - [ ] Discovery runs first (in override mode, nothing), then the page request goes to the `load_url`'s own port. - [ ] With the health check skipped (a call within 60 s filled the cache), a dial error on the page's port → `Failed` + `HintStaleURL`, no extra `/health` in that call, no re-run. - [ ] With a fragment → only the matching section is converted. - [ ] Content passes through `Printable`. - [ ] `/Dash/big/page.html`: following `NextOffset` from 0 until nil returns chunks that join to the full Markdown; `Truncated` is true on all but the last. - [ ] `LoadURL` echoes the input, on success and on every failure |
 | `enable_fts.go` | - [ ] Success → `Result` true. - [ ] `Identifier` echoes the input, on success and on every failure. - [ ] Blank identifier → `InvalidInput`, no request. - [ ] Dash 404 → `Result` false, `Error` set |
 
 **Code context.** Pipeline for `LoadPage`: `Check(raw)` → `page.ParseFragment(raw)` → `withDash(Client.Page(target))` → `html.Parse` → `page.ExtractSection` → `page.ToMarkdown` → `dashapi.Printable` → `page.Paginate(md, offset, (s.budget − envelope) * 4)`.
@@ -1016,7 +1023,7 @@ What `Server.Run` returns at stdin EOF was recorded in T0.3 step 14; map that re
 | `mcp.txtar` | `mcpcall search_documentation '{…}'` then `cmp stdout` with the stdout of the same `dash-cli search` (both formats); `! mcpcall` with an unknown docset; `exits 2 dash-cli mcp -format yaml` |
 | `skill.txtar` | stdout starts with the SKILL.md frontmatter |
 
-**Test design.** Expected outputs live inside each txtar and are compared with `cmp`. Every script runs with `DASH_API_URL` set by `Setup`; none clears it.
+**Test design.** Expected outputs live inside each txtar and are compared with `cmp`, or with `cmpenv` where the output carries the fake's address (`Setup` exports it as `DASH_ADDR`; every `load_url` echoed by `page` and `search` does). Every script runs with `DASH_API_URL` set by `Setup`; none clears it.
 
 ### T3.6 SKILL.md and the drift test
 
@@ -1079,9 +1086,10 @@ Record each result in the release notes.
 | # | Step | Expected |
 |---|---|---|
 | a | Quit Dash, run `dash-cli docsets` | Dash launches in the background; results in under 15 s |
-| b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results, or the "restart Dash" message (per Q5) |
+| b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results (Q5: Dash picks the write up live) |
 | c | Quit Dash, run `dash-cli -no-auto-launch -no-auto-setup docsets` | Exit 3 in under 1 s; the message names both flags |
-| d | `dash-cli mcp` in a client; quit and restart Dash between two calls made within a minute | The second call succeeds (stale health cache recovered). An old `load_url` fails with the stale-URL hint, because the doc server moved; a new search returns working ones |
+| d | `dash-cli mcp -v` in a client; quit Dash and leave it quit; make a second call within 60 s | Dash relaunches and the call succeeds; the log shows the skipped health check, the `Unavailable`, the re-run and discovery |
+| d2 | Quit Dash; `dash-cli page <old load_url>`; then `search` and at once `page <first load_url>`; repeat after 3 relaunches | First: Dash launches, exit 1, stale hint. Then: success every time (the doc server is ready when the first `/search` returns) |
 | e | Claude Code: `claude mcp add dash-api -- dash-cli mcp -format markdown`, ask for a symbol | Tools appear as `mcp__dash-api__*`; Markdown results; paging works |
 | f | Claude Desktop with the same config | Same as (e); note which result copy it shows and counts (Q8) |
 | g | `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent runs `dash-cli … -f md` and reacts to the exit codes |
@@ -1123,3 +1131,4 @@ Verdict was NEEDS WORK. All findings applied:
 - Pages come from Dash's doc server on the `load_url`'s own port (design v7.3, §7.1 and §10.2). Changed: C3 `Page(ctx, target)`, T1.4a `Check` returns the target, T1.2 `page.go` and T2.2 `load_page.go` criteria, T4.3 (d).
 - New hint `HintFTSUnsupported` for `enable_fts` on an unsupported docset (Q10), added in T1.2.
 - `search.go` clips to `MaxResults`, since Dash sends one more.
+- `check` review of the v7.3 changes, applied: `Client.do` is the one sender (T1.1); a page dial error is `Failed` and the T2.1d re-run keys on `Unavailable`; `Check` normalizes the host and range-checks the port (T1.4a); `errors.go` and `errors_test.go` added to T1.2; `health_not_ok` fixture; the fake replaces `{{DASH_ADDR}}` and takes several ports (C9, T0.4a); `cmpenv` in T3.5; T4.3 rows b, d, d2.
