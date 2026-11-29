@@ -584,12 +584,12 @@ Run "dash-cli help <command>" for command details.
 
 ### 10.1 `internal/page` (pure)
 
-1. **`ParseFragment(u)`:** `//dash_ref_{id}/…` → the percent-decoded id. `#x` → `x`. An empty fragment means no anchor.
+1. **`ParseFragment(u)`:** `//dash_ref_{id}/…` → the percent-decoded id. `#x` → `x`. An empty fragment means no anchor. The whole fragment is decoded first, then split on `/` (Python parity), so an encoded `%2F` ends the id. A bad escape means no anchor.
 2. **`ExtractSection(doc, anchor)`** tries these rules in order:
-   1. find by `id`, or by `<a name>`;
+   1. find by `id` anywhere in the document first, then by `<a name>` (an `id` wins, as in a browser's fragment lookup);
    2. **heading** → the heading plus following siblings up to the next heading of the same or higher level;
-   3. **thin** element (`a`, `span`): if a heading follows it, apply rule 2 to that heading; otherwise walk up to the nearest `div|section|article|li`;
-   4. **block** → the element itself;
+   3. **thin** element (`a`, `span`): if its **next element sibling** is a heading, apply rule 2 to that heading; otherwise walk up to the nearest `div|section|article|li`, and fall back to rule 5 if there is none;
+   4. **any other element** (not a heading, not thin) → the element itself, e.g. `div`, `section`, `p`, `dl`, `details` (Python parity);
    5. **fallback** → remove `nav, aside, header, footer` and return `body`.
 3. **`ToMarkdown(node)`:** html-to-markdown v2 `ConvertNode` with the table plugin. Images are dropped and links kept.
 4. **`Paginate(md, offset, maxBytes)`:**

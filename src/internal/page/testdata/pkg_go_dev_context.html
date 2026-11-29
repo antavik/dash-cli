@@ -1,0 +1,136 @@
+<!-- Excerpt of the pkg.go.dev context page captured from Dash 8.2.0 (dashapitest/testdata/page_docset, lines 1038-1056, 1058 and 1509-1613), wrapped in a minimal page with a nav. -->
+<html><head><title>context package - context</title></head><body>
+<header class="go-Header"><a href="https://go.dev/">Go header link</a></header>
+<nav class="go-Main-nav"><a href="#pkg-functions">Outline nav link</a></nav>
+<main id="main-content">
+  <a class="dashAnchor" name="//dash_ref_pkg%2Dvariables/Section/Variables/0"></a><a class="dashAnchor" name="//dash_ref_pkg%2Dvariables/Variable/Variables/1"></a><h3 tabindex="-1" id="pkg-variables" class="Documentation-variablesHeader">Variables <a href="#pkg-variables" title="Go to Variables" aria-label="Go to Variables">¶</a></h3>
+
+  <section class="Documentation-variables">
+    <div class="Documentation-declaration">
+      <span class="Documentation-declarationLink"><a class="Documentation-source" href="https://cs.opensource.google/go/go/+/go1.27.4:src/context/context.go;l=168">View Source</a></span>
+      <pre><a class="dashAnchor" name="//dash_ref_Canceled/Variable/Canceled/0"></a><span id="Canceled" data-kind="variable">var Canceled = <a href="https://pkg.go.dev/errors">errors</a>.<a href="https://pkg.go.dev/errors#New">New</a>("context canceled")</span></pre>
+    </div>
+  <p>Canceled is the error returned by <a href="#Context.Err">Context.Err</a> when the context is canceled
+for some reason other than its deadline passing.
+</p>
+
+    <div class="Documentation-declaration">
+      <span class="Documentation-declarationLink"><a class="Documentation-source" href="https://cs.opensource.google/go/go/+/go1.27.4:src/context/context.go;l=172">View Source</a></span>
+      <pre><a class="dashAnchor" name="//dash_ref_DeadlineExceeded/Variable/DeadlineExceeded/0"></a><span id="DeadlineExceeded" data-kind="variable">var DeadlineExceeded <a href="https://pkg.go.dev/builtin#error">error</a> = deadlineExceededError{}</span></pre>
+    </div>
+  <p>DeadlineExceeded is the error returned by <a href="#Context.Err">Context.Err</a> when the context is canceled
+due to its deadline passing.
+</p>
+</section>
+
+  <h3 tabindex="-1" id="pkg-functions" class="Documentation-functionsHeader">Functions <a href="#pkg-functions" title="Go to Functions" aria-label="Go to Functions">¶</a></h3>
+  <section class="Documentation-functions"><div class="Documentation-function">
+	  
+  
+  
+    <a class="dashAnchor" name="//dash_ref_WithDeadlineCause/Function/WithDeadlineCause/0"></a><h4 tabindex="-1" id="WithDeadlineCause" data-kind="function" class="Documentation-functionHeader">
+      <span>func <a class="Documentation-source" href="https://cs.opensource.google/go/go/+/go1.27.4:src/context/context.go;l=633">WithDeadlineCause</a> <a class="Documentation-idLink" href="#WithDeadlineCause" title="Go to WithDeadlineCause" aria-label="Go to WithDeadlineCause">¶</a></span>
+  <span class="Documentation-sinceVersion">
+    
+      <span class="Documentation-sinceVersionLabel">added in</span>
+      <span class="Documentation-sinceVersionVersion">go1.21.0</span>
+    
+  </span>
+</h4>
+
+    
+    <div class="Documentation-declaration">
+      <pre>func WithDeadlineCause(parent <a href="#Context">Context</a>, d <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Time">Time</a>, cause <a href="https://pkg.go.dev/builtin#error">error</a>) (<a href="#Context">Context</a>, <a href="#CancelFunc">CancelFunc</a>)</pre>
+    </div>
+  <p>WithDeadlineCause behaves like <a href="#WithDeadline">WithDeadline</a> but also sets the cause of the
+returned Context when the deadline is exceeded. The returned <a href="#CancelFunc">CancelFunc</a> does
+not set the cause.
+</p>
+
+  
+
+        </div><div class="Documentation-function">
+	  
+  
+  
+    <a class="dashAnchor" name="//dash_ref_WithTimeout/Function/WithTimeout/0"></a><h4 tabindex="-1" id="WithTimeout" data-kind="function" class="Documentation-functionHeader">
+      <span>func <a class="Documentation-source" href="https://cs.opensource.google/go/go/+/go1.27.4:src/context/context.go;l=704">WithTimeout</a> <a class="Documentation-idLink" href="#WithTimeout" title="Go to WithTimeout" aria-label="Go to WithTimeout">¶</a></span>
+  <span class="Documentation-sinceVersion">
+    
+  </span>
+</h4>
+
+    
+    <div class="Documentation-declaration">
+      <pre>func WithTimeout(parent <a href="#Context">Context</a>, timeout <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Duration">Duration</a>) (<a href="#Context">Context</a>, <a href="#CancelFunc">CancelFunc</a>)</pre>
+    </div>
+  <p>WithTimeout returns WithDeadline(parent, time.Now().Add(timeout)).
+</p><p>Canceling this context releases resources associated with it, so code should
+call cancel as soon as the operations running in this <a href="#Context">Context</a> complete:
+</p><pre>func slowOperationWithTimeout(ctx context.Context) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()  // releases resources if slowOperation completes before timeout elapses
+	return slowOperation(ctx)
+}
+</pre>
+<a class="dashAnchor" name="//dash_ref_example%2DWithTimeout/Sample/WithTimeout/0"></a><details tabindex="-1" id="example-WithTimeout" class="Documentation-exampleDetails js-exampleContainer">
+<summary class="Documentation-exampleDetailsHeader">Example <a href="#example-WithTimeout" title="Go to Example" aria-label="Go to Example">¶</a></summary>
+<div class="Documentation-exampleDetailsBody">
+<p>This example passes a context with a timeout to tell a blocking function that
+it should abandon its work after the timeout elapses.
+</p>
+
+<pre class="Documentation-exampleCode">// Pass a context with a timeout to tell a blocking function that it
+// should abandon its work after the timeout elapses.
+ctx, cancel := context.WithTimeout(context.Background(), shortDuration)
+defer cancel()
+
+select {
+case &lt;-neverReady:
+	fmt.Println("ready")
+case &lt;-ctx.Done():
+	fmt.Println(ctx.Err()) // prints "context deadline exceeded"
+}
+</pre>
+
+<pre class="Documentation-exampleOutputContainer js-exampleOutputContainer"><span class="Documentation-exampleOutputLabel">Output:</span>
+<span class="Documentation-exampleOutput">context deadline exceeded
+</span></pre>
+</div>
+</details>
+
+
+  
+
+        </div><div class="Documentation-function">
+	  
+  
+  
+    <a class="dashAnchor" name="//dash_ref_WithTimeoutCause/Function/WithTimeoutCause/0"></a><h4 tabindex="-1" id="WithTimeoutCause" data-kind="function" class="Documentation-functionHeader">
+      <span>func <a class="Documentation-source" href="https://cs.opensource.google/go/go/+/go1.27.4:src/context/context.go;l=711">WithTimeoutCause</a> <a class="Documentation-idLink" href="#WithTimeoutCause" title="Go to WithTimeoutCause" aria-label="Go to WithTimeoutCause">¶</a></span>
+  <span class="Documentation-sinceVersion">
+    
+      <span class="Documentation-sinceVersionLabel">added in</span>
+      <span class="Documentation-sinceVersionVersion">go1.21.0</span>
+    
+  </span>
+</h4>
+
+    
+    <div class="Documentation-declaration">
+      <pre>func WithTimeoutCause(parent <a href="#Context">Context</a>, timeout <a href="https://pkg.go.dev/time">time</a>.<a href="https://pkg.go.dev/time#Duration">Duration</a>, cause <a href="https://pkg.go.dev/builtin#error">error</a>) (<a href="#Context">Context</a>, <a href="#CancelFunc">CancelFunc</a>)</pre>
+    </div>
+  <p>WithTimeoutCause behaves like <a href="#WithTimeout">WithTimeout</a> but also sets the cause of the
+returned Context when the timeout expires. The returned <a href="#CancelFunc">CancelFunc</a> does
+not set the cause.
+</p>
+
+  
+
+        </div></section>
+
+  <h3 tabindex="-1" id="pkg-types" class="Documentation-typesHeader">Types <a href="#pkg-types" title="Go to Types" aria-label="Go to Types">¶</a></h3>
+  <section class="Documentation-types"><div class="Documentation-type"><p>Types body.</p></div></section>
+</main>
+<footer class="go-Footer"><a href="https://go.dev/about">Go footer link</a></footer>
+</body></html>
