@@ -20,6 +20,7 @@ import (
 	"github.com/antavik/dash-cli/src/cmd"
 	_ "github.com/antavik/dash-cli/src/cmd/docsets"
 	_ "github.com/antavik/dash-cli/src/cmd/fts"
+	_ "github.com/antavik/dash-cli/src/cmd/install"
 	_ "github.com/antavik/dash-cli/src/cmd/mcp"
 	_ "github.com/antavik/dash-cli/src/cmd/page"
 	_ "github.com/antavik/dash-cli/src/cmd/search"

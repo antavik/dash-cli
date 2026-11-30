@@ -1,0 +1,284 @@
+// Package install implements "dash-cli install": add the dash-api MCP server
+// and the dash-docs skill to the coding agents found on PATH, after showing
+// what it will do and asking which agents to install into.
+package install
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/antavik/dash-cli/src/cmd"
+	"github.com/antavik/dash-cli/src/internal/config"
+	inst "github.com/antavik/dash-cli/src/internal/install"
+)
+
+// newEnv returns the machine install works on. Tests replace it with a fake.
+var newEnv = inst.OSEnv
+
+// exePath returns the dash-cli path to register as the MCP command. Tests
+// replace it with a fixed path.
+var exePath = func() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("dash-cli path: %w", err)
+	}
+	return inst.ExePath(exe, exec.LookPath, os.TempDir())
+}
+
+// question asks which of the found agents to install into.
+const question = "Install into all found agents? [Y/n or numbers, e.g. 1,2]: "
+
+func init() {
+	cmd.Register(cmd.Command{
+		Name:  "install",
+		Usage: []string{"install [-y]\tadd the MCP server and skill to local agents"},
+		Parse: parse,
+	})
+}
+
+func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
+	yes := fs.Bool("y", false, "install into every found agent without asking")
+	a, err := cmd.ParseArgs(fs, args)
+	if err != nil {
+		return nil, err
+	}
+	if a.Sub != "" {
+		return nil, errors.New("install takes no arguments")
+	}
+	// No Service: install talks to the agents' CLIs, not to Dash.
+	return func(ctx context.Context, cfg config.Config, stdio cmd.IO) error {
+		return run(ctx, cfg, stdio, *yes)
+	}, nil
+}
+
+// run detects the agents, lists them, asks which to install into unless yes,
+// and installs into the chosen ones.
+func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
+	if cfg.Timeout <= 0 {
+		return fmt.Errorf("%w: -timeout must be positive, got %v", cmd.ErrUsage, cfg.Timeout)
+	}
+	env, err := newEnv()
+	if err != nil {
+		return err
+	}
+	env.Exe, err = exePath()
+	if err != nil {
+		return err
+	}
+	env.Run = withTimeout(env.Run, cfg)
+
+	found, missing := detect(ctx, env)
+	if len(found) == 0 {
+		return errors.New("no supported agents found (looked for claude and opencode on PATH)")
+	}
+	list(stdio.Out, env.Exe, found, missing)
+
+	selected := make([]bool, len(found))
+	if yes {
+		for i := range selected {
+			selected[i] = true
+		}
+	} else {
+		var ok bool
+		selected, ok, err = ask(ctx, stdio, len(found))
+		if err != nil || !ok {
+			return err
+		}
+	}
+	return installSelected(ctx, stdio.Out, env, found, selected)
+}
+
+// runFunc is the type of inst.Env.Run.
+type runFunc = func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+// withTimeout bounds each call of run by -timeout, as every other operation
+// is bounded.
+func withTimeout(run runFunc, cfg config.Config) runFunc {
+	return func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
+		defer cancel()
+		return run(ctx, name, args...)
+	}
+}
+
+// detect returns the agents found on PATH and the names of those that were
+// not.
+func detect(ctx context.Context, env inst.Env) (found []inst.Agent, missing []string) {
+	for _, a := range inst.Detect(ctx, env) {
+		if a.Path == "" {
+			missing = append(missing, a.Name)
+			continue
+		}
+		found = append(found, a)
+	}
+	return found, missing
+}
+
+// list prints the numbered found agents, the missing ones and what each
+// selected agent gets.
+func list(w io.Writer, exe string, found []inst.Agent, missing []string) {
+	fmt.Fprintln(w, "Found agents:")
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for i, a := range found {
+		note := ""
+		if a.NoMCP != "" {
+			note = "  (" + a.NoMCP + ")"
+		}
+		fmt.Fprintf(tw, "  %d. %s\t%s%s\n", i+1, a.Name, a.Path, note)
+	}
+	_ = tw.Flush()
+	if len(missing) > 0 {
+		fmt.Fprintf(w, "Not found on PATH: %s\n", strings.Join(missing, ", "))
+	}
+	fmt.Fprintf(w, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q.\n",
+		inst.ServerName, exe, inst.ServerName, inst.SkillName)
+}
+
+// answer is one line read from stdin, or the error that ended the input.
+type answer struct {
+	line string
+	err  error
+}
+
+// ask prompts until it gets a valid answer and returns which of the n found
+// agents to install into. ok is false, with a message printed, when the user
+// declines or stdin ends without an answer. A done ctx returns ctx.Err().
+//
+// One goroutine reads stdin for the whole prompt, so a read blocked when ctx
+// is done never swallows a later answer; it ends at the next line or EOF.
+func ask(ctx context.Context, stdio cmd.IO, n int) ([]bool, bool, error) {
+	answers := make(chan answer)
+	stop := make(chan struct{})
+	defer close(stop)
+	go readAnswers(stdio.In, answers, stop)
+
+	for {
+		fmt.Fprint(stdio.Out, question)
+		var a answer
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case a = <-answers:
+		}
+		switch {
+		case errors.Is(a.err, io.EOF):
+			fmt.Fprintln(stdio.Out, "\nNo answer; nothing installed. Pass -y to install without asking.")
+			return nil, false, nil
+		case a.err != nil:
+			return nil, false, fmt.Errorf("read answer: %w", a.err)
+		}
+		selected, ok, valid := parseAnswer(a.line, n)
+		if valid {
+			if !ok {
+				fmt.Fprintln(stdio.Out, "Nothing installed.")
+			}
+			return selected, ok, nil
+		}
+		fmt.Fprintln(stdio.Out, "Answer y, n or agent numbers.")
+	}
+}
+
+// readAnswers sends each trimmed line of r on answers, then the error that
+// ended r (io.EOF at the end). It returns early once stop is closed.
+func readAnswers(r io.Reader, answers chan<- answer, stop <-chan struct{}) {
+	br := bufio.NewReader(r)
+	for {
+		line, err := br.ReadString('\n')
+		if line != "" {
+			select {
+			case answers <- answer{line: strings.TrimSpace(line)}:
+			case <-stop:
+				return
+			}
+		}
+		if err != nil {
+			select {
+			case answers <- answer{err: err}:
+			case <-stop:
+			}
+			return
+		}
+	}
+}
+
+// parseAnswer reads an answer to the prompt for n agents, case-insensitively:
+// "", "y" or "yes" selects all, "n" or "no" none (ok false), and numbers
+// 1..n separated by commas and/or spaces select those agents. valid is false
+// for anything else.
+func parseAnswer(line string, n int) (selected []bool, ok, valid bool) {
+	switch strings.ToLower(line) {
+	case "", "y", "yes":
+		selected = make([]bool, n)
+		for i := range selected {
+			selected[i] = true
+		}
+		return selected, true, true
+	case "n", "no":
+		return nil, false, true
+	}
+	fields := strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r == ' ' })
+	if len(fields) == 0 {
+		return nil, false, false
+	}
+	selected = make([]bool, n)
+	for _, f := range fields {
+		num, err := strconv.Atoi(f)
+		if err != nil || num < 1 || num > n {
+			return nil, false, false
+		}
+		selected[num-1] = true
+	}
+	return selected, true, true
+}
+
+// installSelected installs into each selected agent in order, printing one
+// result line per agent, and fails if any agent had a failed step.
+func installSelected(ctx context.Context, w io.Writer, env inst.Env, found []inst.Agent, selected []bool) error {
+	failed := 0
+	for i, a := range found {
+		if !selected[i] {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		r := inst.Install(ctx, env, a)
+		fmt.Fprintln(w, resultLine(r))
+		if r.Failed() {
+			failed++
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("install failed for %d agent(s)", failed)
+	}
+	fmt.Fprintln(w, "Restart running agent sessions to load the changes.")
+	return nil
+}
+
+// resultLine describes both steps of r, e.g.
+// `Claude Code: MCP server "dash-api" added; skill written to /path/SKILL.md`.
+func resultLine(r inst.Result) string {
+	var mcp string
+	switch {
+	case r.Agent.NoMCP != "":
+		mcp = "MCP server skipped (" + r.Agent.NoMCP + ")"
+	case r.MCPErr != nil:
+		mcp = "MCP server failed: " + r.MCPErr.Error()
+	default:
+		mcp = fmt.Sprintf("MCP server %q added", inst.ServerName)
+	}
+	skill := "skill written to " + r.SkillPath
+	if r.SkillErr != nil {
+		skill = "skill failed: " + r.SkillErr.Error()
+	}
+	return r.Agent.Name + ": " + mcp + "; " + skill
+}

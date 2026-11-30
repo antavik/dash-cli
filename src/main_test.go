@@ -77,11 +77,36 @@ func setupScript(env *testscript.Env) error {
 	srv := dashapitest.NewServer(env.T().(testing.TB), handlers)
 	env.Setenv("DASH_API_URL", srv.URL)
 	env.Setenv("DASH_ADDR", strings.TrimPrefix(srv.URL, "http://"))
+	// Keep scripts away from the real agents and their config: PATH holds
+	// only dash-cli, so "dash-cli install" can find no claude or opencode,
+	// and the agent config directories live in the work dir.
+	binDir, err := dashCLIDir(env.Getenv("PATH"))
+	if err != nil {
+		return err
+	}
+	env.Setenv("PATH", binDir)
+	env.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(env.WorkDir, ".claude-config"))
+	env.Setenv("XDG_CONFIG_HOME", filepath.Join(env.WorkDir, ".config"))
 	// TestScript has no accessor for the whole environment, which mcpcall
 	// passes to the process it starts: keep a snapshot here. A script that
 	// runs "env" before mcpcall would need the current values instead.
 	env.Values[envKey{}] = slices.Clone(env.Vars)
 	return nil
+}
+
+// dashCLIDir returns the first directory in path that holds an executable
+// dash-cli, which testscript.Main puts on PATH.
+func dashCLIDir(path string) (string, error) {
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, "dash-cli"))
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return dir, nil
+		}
+	}
+	return "", errors.New("setup: no dash-cli executable on PATH")
 }
 
 // envKey is the env.Values key of the script's environment at setup.
@@ -324,7 +349,7 @@ func TestParseCommandLineInvalid(t *testing.T) {
 // TestParseCommandLine is the parse table of the real commands main.go
 // imports (glinet-cli's pattern). Only parsing runs here, never an action.
 func TestParseCommandLine(t *testing.T) {
-	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp"} {
+	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp", "install"} {
 		if _, ok := cmd.Lookup(name); !ok {
 			t.Fatalf("command %q is not registered: main.go must blank-import src/cmd/%s", name, name)
 		}
@@ -361,6 +386,7 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"mcp", "-format", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"-f", "markdown", "mcp"}, wantFormat: "markdown"},
 		{args: []string{"-timeout", "100ms", "mcp", "-v", "-auto-setup"}},
+		{args: []string{"install", "-y"}},
 
 		// Invalid.
 		{args: []string{"docsets", "extra"}, wantErr: true},
@@ -380,6 +406,7 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"skill", "x"}, wantErr: true},
 		{args: []string{"mcp", "x"}, wantErr: true},
 		{args: []string{"mcp", "-format", "markdown", "x"}, wantErr: true},
+		{args: []string{"install", "x"}, wantErr: true},
 		// An unknown flag on each command, including another command's flag.
 		{args: []string{"docsets", "-bogus"}, wantErr: true},
 		{args: []string{"docsets", "-limit", "5"}, wantErr: true},
