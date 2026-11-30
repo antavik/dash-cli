@@ -277,7 +277,7 @@ func TestParseCommandLineValid(t *testing.T) {
 		{"-format", "markdown", "-timeout", "5s", "fake", "x"},
 		{"fake", "-format", "markdown", "x"},
 		{"fake", "x", "-timeout=5s", "-api-url", "http://127.0.0.1:1"},
-		{"-v", "fake", "-no-auto-launch", "-no-auto-setup"},
+		{"-v", "fake", "-no-auto-launch", "-auto-setup"},
 		// Unlike glinet-cli, the timeout is not checked here (design §9:
 		// every config check lives in WithService).
 		{"-timeout", "0", "fake"},
@@ -353,14 +353,14 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"-timeout", "5s", "page", u}},
 		{args: []string{"page", u, "-api-url", "http://127.0.0.1:9", "-offset", "5", "-f", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"-format", "markdown", "fts", "enable", "ID"}, wantFormat: "markdown"},
-		{args: []string{"fts", "enable", "ID", "-no-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"fts", "enable", "ID", "-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"fts", "-v", "enable", "ID"}},
 		{args: []string{"skill"}},
 		{args: []string{"skill", "-f", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"mcp"}},
 		{args: []string{"mcp", "-format", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"-f", "markdown", "mcp"}, wantFormat: "markdown"},
-		{args: []string{"-timeout", "100ms", "mcp", "-v", "-no-auto-setup"}},
+		{args: []string{"-timeout", "100ms", "mcp", "-v", "-auto-setup"}},
 
 		// Invalid.
 		{args: []string{"docsets", "extra"}, wantErr: true},
@@ -467,13 +467,13 @@ func TestParseCommandLineGlobalFlags(t *testing.T) {
 	}
 
 	t.Run("api-url and switches", func(t *testing.T) {
-		args := []string{"-v", "fake", "-api-url", "http://127.0.0.1:9", "-no-auto-launch", "-no-auto-setup"}
+		args := []string{"-v", "fake", "-api-url", "http://127.0.0.1:9", "-no-auto-launch", "-auto-setup"}
 		_, cfg, err := parse(args)
 		if err != nil {
 			t.Fatalf("parseCommandLine(%q) error = %v", args, err)
 		}
-		if !cfg.Verbose || !cfg.NoAutoLaunch || !cfg.NoAutoSetup || cfg.APIURL != "http://127.0.0.1:9" {
-			t.Errorf("parseCommandLine(%q) config = %+v, want Verbose, NoAutoLaunch, NoAutoSetup and APIURL set", args, *cfg)
+		if !cfg.Verbose || !cfg.NoAutoLaunch || !cfg.AutoSetup || cfg.APIURL != "http://127.0.0.1:9" {
+			t.Errorf("parseCommandLine(%q) config = %+v, want Verbose, NoAutoLaunch, AutoSetup and APIURL set", args, *cfg)
 		}
 	})
 }
@@ -536,7 +536,7 @@ Flags:
   -f, -format json|markdown   output format (default json)
   -timeout 30s                deadline for each operation
   -no-auto-launch             never launch Dash
-  -no-auto-setup              never write Dash preferences
+  -auto-setup                 let dash-cli turn on Dash's API in its preferences
   -api-url URL                Dash API base URL (env DASH_API_URL)
   -v                          debug logs to stderr
   -version                    print version and exit

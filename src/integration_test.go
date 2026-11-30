@@ -7,7 +7,7 @@
 // -count=1 matters: the test cache does not know whether Dash is running.
 // It never launches Dash or writes its preferences: the Service has
 // AutoLaunch and AutoSetup off, and every dash-cli it starts gets
-// -no-auto-launch -no-auto-setup. When Dash is not reachable every test
+// -no-auto-launch and no -auto-setup. When Dash is not reachable every test
 // skips. The query and docset come from the environment, so nothing about
 // the user's docsets is committed.
 package main
@@ -35,7 +35,7 @@ import (
 const itMaxPages = 200
 
 // itSafeFlags go before the command of every dash-cli the suite starts.
-var itSafeFlags = []string{"-no-auto-launch", "-no-auto-setup"}
+var itSafeFlags = []string{"-no-auto-launch"}
 
 // itService returns a Service on the running Dash that never launches it
 // or changes its settings, and the installed docsets. It skips the test when

@@ -13,7 +13,7 @@ type Config struct {
 	Format       string
 	Timeout      time.Duration
 	NoAutoLaunch bool
-	NoAutoSetup  bool
+	AutoSetup    bool
 	APIURL       string
 	Verbose      bool
 	Version      string // set by main, not a flag
@@ -26,7 +26,7 @@ func (cfg *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.StringVar(&cfg.Format, "f", "json", "shorthand for -format")
 	fs.DurationVar(&cfg.Timeout, "timeout", 30*time.Second, "deadline for each operation")
 	fs.BoolVar(&cfg.NoAutoLaunch, "no-auto-launch", false, "never launch Dash")
-	fs.BoolVar(&cfg.NoAutoSetup, "no-auto-setup", false, "never write Dash preferences")
+	fs.BoolVar(&cfg.AutoSetup, "auto-setup", false, "let dash-cli turn on Dash's API in its preferences")
 	fs.StringVar(&cfg.APIURL, "api-url", envOr("DASH_API_URL", ""), "Dash API base URL (env DASH_API_URL)")
 	fs.BoolVar(&cfg.Verbose, "v", false, "debug logs to stderr")
 }

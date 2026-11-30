@@ -16,6 +16,8 @@ stdout '^ +search docsets and snippets$'
 stdout '^  skill +print the agent skill \(SKILL\.md\)$'
 stdout '^Environment:$'
 stdout '^  DASH_API_URL   Dash API base URL; skips discovery \(loopback only\)$'
+stdout '^  -auto-setup                 let dash-cli turn on Dash''s API in its preferences$'
+! stdout 'no-auto-setup'
 stdout '^  -version                    print version and exit$'
 stdout '^Run "dash-cli help <command>" for command details\.$'
 ! stderr .

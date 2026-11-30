@@ -18,6 +18,12 @@ exits 2 dash-cli docsets -bogus
 stderr '\Adash-cli: flag provided but not defined: -bogus\nUsage: dash-cli \[flags\] <command>\n'
 ! stderr '(?s)^dash-cli: .*^dash-cli: '
 
+# -no-auto-setup is gone (auto-setup is opt-in, -auto-setup turns it on):
+# it is an unknown flag like any other.
+exits 2 dash-cli docsets -no-auto-setup
+! stdout .
+stderr '\Adash-cli: flag provided but not defined: -no-auto-setup\nUsage: dash-cli \[flags\] <command>\n'
+
 # A bad -api-url: not loopback, not http, no port.
 exits 2 dash-cli -api-url http://example.com:80 docsets
 ! stdout .

@@ -81,6 +81,8 @@ the cause to stderr.
 | 4 | Dash trial expired | stop; tell the user, do not retry |
 | 5 | timeout | retry once, or raise `-timeout 60s` |
 
+Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings.
+
 ## Full-text search
 
 A docset whose `full_text_search` is `disabled` only matches names. Enable

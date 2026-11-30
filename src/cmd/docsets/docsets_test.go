@@ -33,7 +33,7 @@ func runCommand(t *testing.T, args []string, format, apiURL string) (string, err
 	if err != nil {
 		t.Fatalf("Parse(%q) error = %v", args, err)
 	}
-	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true, NoAutoSetup: true}
+	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true}
 	var out, errOut bytes.Buffer
 	err = action(t.Context(), cfg, cmd.IO{In: strings.NewReader(""), Out: &out, Err: &errOut})
 	return out.String(), err

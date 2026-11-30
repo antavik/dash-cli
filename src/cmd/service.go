@@ -59,7 +59,7 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 		BaseURL:    cfg.APIURL,
 		StatusFile: statusFile,
 		AutoLaunch: !cfg.NoAutoLaunch,
-		AutoSetup:  !cfg.NoAutoSetup,
+		AutoSetup:  cfg.AutoSetup,
 		OpTimeout:  cfg.Timeout,
 		Runner:     dash.UnsupportedRunner{},
 		Logger:     NewLogger(cfg, stdio.Err),

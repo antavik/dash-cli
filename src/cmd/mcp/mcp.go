@@ -51,11 +51,11 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 
 // serverConfig builds the server's config from the flags, the parsed
 // -format and stderr. The read tools are read-only unless discovery may
-// write Dash's preferences, which needs no -api-url and no -no-auto-setup.
+// write Dash's preferences, which needs -auto-setup and no -api-url.
 func serverConfig(cfg config.Config, f render.Format, stderr io.Writer) mcpserver.Config {
 	return mcpserver.Config{
 		DefaultFormat: f,
-		ReadOnly:      cfg.NoAutoSetup || cfg.APIURL != "",
+		ReadOnly:      !cfg.AutoSetup || cfg.APIURL != "",
 		Version:       cfg.Version,
 		Logger:        cmd.NewLogger(cfg, stderr),
 	}

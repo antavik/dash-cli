@@ -81,15 +81,20 @@ func TestRegisterFlagsFromCommandLine(t *testing.T) {
 		},
 		{
 			name: "booleans and timeout",
-			args: []string{"-timeout", "5s", "-no-auto-launch", "-no-auto-setup", "-v"},
+			args: []string{"-timeout", "5s", "-no-auto-launch", "-auto-setup", "-v"},
 			want: Config{
 				Format:       "json",
 				Timeout:      5 * time.Second,
 				NoAutoLaunch: true,
-				NoAutoSetup:  true,
+				AutoSetup:    true,
 				APIURL:       "http://127.0.0.1:1",
 				Verbose:      true,
 			},
+		},
+		{
+			name: "-auto-setup alone",
+			args: []string{"-auto-setup"},
+			want: Config{Format: "json", Timeout: 30 * time.Second, APIURL: "http://127.0.0.1:1", AutoSetup: true},
 		},
 	}
 	for _, tt := range tests {
@@ -99,6 +104,22 @@ func TestRegisterFlagsFromCommandLine(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestAutoSetupFlag pins the -auto-setup usage text the plan names.
+func TestAutoSetupFlag(t *testing.T) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	var cfg Config
+	cfg.RegisterFlags(fs)
+
+	f := fs.Lookup("auto-setup")
+	if f == nil {
+		t.Fatal("flag -auto-setup is not registered")
+	}
+	const wantUsage = "let dash-cli turn on Dash's API in its preferences"
+	if f.Usage != wantUsage {
+		t.Errorf("-auto-setup usage = %q, want %q", f.Usage, wantUsage)
 	}
 }
 

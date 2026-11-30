@@ -67,6 +67,9 @@ func TestSKILLBody(t *testing.T) {
 		"load_url",
 		"Bash(dash-cli:*)",
 		"mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md",
+		// Auto-setup is opt-in and changes another app's settings: an
+		// agent must not turn it on by itself.
+		"Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md body does not mention %q", want)

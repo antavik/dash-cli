@@ -1,6 +1,6 @@
 # dash-cli — implementation plan
 
-Status: **Draft v2.1** (updated from the M0 spike; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.3
+Status: **Draft v2.2** (T4.4: auto-setup opt-in; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.4
 
 This plan turns the design into tasks that the `test` and `make` agents can run one at a time. The design says *what* to build and *why*; this file says *in which order*, *in which files*, and *how each task is checked*. Unit, regression and integration test cases are part of each task.
 
@@ -202,7 +202,7 @@ type Config struct {
     Format       string        // -format, -f (default "json")
     Timeout      time.Duration // -timeout (default 30s)
     NoAutoLaunch bool          // -no-auto-launch
-    NoAutoSetup  bool          // -no-auto-setup
+    AutoSetup    bool          // -auto-setup (T4.4b; was -no-auto-setup)
     APIURL       string        // -api-url (default: env DASH_API_URL)
     Verbose      bool          // -v
     Version      string        // set by main, not a flag
@@ -252,7 +252,7 @@ Worktree: `feat-m0-skeleton` (branch `feat/m0-skeleton`).
 **Files to modify:** `src/internal/config/config.go` (create) · **Test file:** `src/internal/config/config_test.go` (create) · **Contracts:** C8
 
 **Acceptance criteria**
-- [ ] `RegisterFlags` defines `-format`, `-f` (same variable), `-timeout`, `-no-auto-launch`, `-no-auto-setup`, `-api-url`, `-v`.
+- [ ] `RegisterFlags` defines `-format`, `-f` (same variable), `-timeout`, `-no-auto-launch`, `-no-auto-setup` (replaced by `-auto-setup` in T4.4b), `-api-url`, `-v`.
 - [ ] Defaults: format `json`, timeout `30s`, booleans false, `-api-url` = `$DASH_API_URL` (empty when unset).
 - [ ] `-api-url X` on the command line overrides the environment variable.
 - [ ] `-f markdown` and `-format markdown` set the same field.
@@ -923,7 +923,7 @@ Python descriptions: copy from `testdata/python_tools_list.json`.
 
 *`newOptions`* (pure; this is where the configuration rules are tested)
 - [ ] `-timeout 0` or negative, and an invalid `-format`, → an error wrapping `cmd.ErrUsage`.
-- [ ] `BaseURL` from `cfg.APIURL`; `AutoLaunch = !cfg.NoAutoLaunch`; `AutoSetup = !cfg.NoAutoSetup`; `OpTimeout = cfg.Timeout`; `StatusFile` is the default path under the user's home directory.
+- [ ] `BaseURL` from `cfg.APIURL`; `AutoLaunch = !cfg.NoAutoLaunch`; `AutoSetup = !cfg.NoAutoSetup` (since T4.4b: `cfg.AutoSetup`); `OpTimeout = cfg.Timeout`; `StatusFile` is the default path under the user's home directory.
 - [ ] Runner: `ExecRunner{Open: "/usr/bin/open", Defaults: "/usr/bin/defaults"}` for `goos == "darwin"`, `UnsupportedRunner{}` otherwise.
 
 *`NewLogger`*
@@ -990,7 +990,7 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 **Acceptance criteria**
 - [ ] Parse table: `skill`, `mcp` and `mcp -format markdown` are valid; `skill x` and `mcp x` are usage errors.
 - [ ] `skill` writes `skills.SKILL` to `stdio.Out` and needs no Service.
-- [ ] `mcp` runs `mcpserver.Run` over `mcp.IOTransport` on `stdio.In` / `stdio.Out`, with `DefaultFormat` from `-format`, `ReadOnly = cfg.NoAutoSetup || cfg.APIURL != ""`, `Version = cfg.Version` and `Logger = cmd.NewLogger(cfg, stdio.Err)`.
+- [ ] `mcp` runs `mcpserver.Run` over `mcp.IOTransport` on `stdio.In` / `stdio.Out`, with `DefaultFormat` from `-format`, `ReadOnly = cfg.NoAutoSetup || cfg.APIURL != ""` (since T4.4b: `!cfg.AutoSetup || cfg.APIURL != ""`), `Version = cfg.Version` and `Logger = cmd.NewLogger(cfg, stdio.Err)`.
 - [ ] With `-timeout 100ms`: over an `io.Pipe`, two `tools/call` requests 300 ms apart both succeed (the session outlives the timeout).
 - [ ] When the client closes stdin, the action returns nil.
 - [ ] Nothing but JSON-RPC is written to `stdio.Out`; logs go to `stdio.Err`.
@@ -1164,3 +1164,7 @@ Verdict was NEEDS WORK. All findings applied:
 - New hint `HintFTSUnsupported` for `enable_fts` on an unsupported docset (Q10), added in T1.2.
 - `search.go` clips to `MaxResults`, since Dash sends one more.
 - `check` review of the v7.3 changes, applied: `Client.do` is the one sender (T1.1); a page dial error is `Failed` and the T2.1d re-run keys on `Unavailable`; `Check` normalizes the host and range-checks the port (T1.4a); `errors.go` and `errors_test.go` added to T1.2; `health_not_ok` fixture; the fake replaces `{{DASH_ADDR}}` and takes several ports (C9, T0.4a); `cmpenv` in T3.5; T4.3 rows b, d, d2.
+
+### v2.1 → v2.2 (T4.3 b, user decision)
+
+- The user decided dash-cli must not change Dash's settings without consent: auto-setup became opt-in (`-auto-setup`; design v7.4 §6.1). Added T4.4a/b; T4.2 and T4.3 rows b, b2, c updated; C8 renamed the field. The write now goes only to bundles whose key exists, which removes the stray `com.kapeli.dash-setapp` entry T4.3 b left.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -250,42 +249,38 @@ func TestMCPServes(t *testing.T) {
 	}
 }
 
-// TestMCPReadOnly checks the action passes the hint through to tools/list:
-// with -api-url set the read tools are read-only, with or without
-// -no-auto-setup. TestServerConfig covers the case without -api-url.
+// TestMCPReadOnly checks the action passes the hint through to tools/list.
+// It runs the less obvious row: -api-url set overrides -auto-setup, so the
+// read tools stay read-only. TestServerConfig covers the whole truth table.
 func TestMCPReadOnly(t *testing.T) {
-	for _, noAutoSetup := range []bool{false, true} {
-		t.Run("no-auto-setup="+strconv.FormatBool(noAutoSetup), func(t *testing.T) {
-			srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
-			cfg := config.Config{Format: "json", Timeout: waitFor, APIURL: srv.URL, NoAutoSetup: noAutoSetup}
-			s := startMCP(t, cfg)
+	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
+	cfg := config.Config{Format: "json", Timeout: waitFor, APIURL: srv.URL, AutoSetup: true}
+	s := startMCP(t, cfg)
 
-			ctx, cancel := context.WithTimeout(t.Context(), waitFor)
-			defer cancel()
-			res, err := s.cs.ListTools(ctx, nil)
-			if err != nil {
-				t.Fatalf("ListTools error = %v", err)
-			}
-			read := map[string]bool{"list_installed_docsets": false, "search_documentation": false, "load_documentation_page": false}
-			for _, tool := range res.Tools {
-				if _, ok := read[tool.Name]; !ok {
-					continue
-				}
-				read[tool.Name] = true
-				if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
-					t.Errorf("%s readOnlyHint = false with -api-url set, want true (annotations %+v)", tool.Name, tool.Annotations)
-				}
-			}
-			for name, seen := range read {
-				if !seen {
-					t.Errorf("tools/list lacks %s", name)
-				}
-			}
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	res, err := s.cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools error = %v", err)
+	}
+	read := map[string]bool{"list_installed_docsets": false, "search_documentation": false, "load_documentation_page": false}
+	for _, tool := range res.Tools {
+		if _, ok := read[tool.Name]; !ok {
+			continue
+		}
+		read[tool.Name] = true
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s readOnlyHint = false with -api-url and -auto-setup set, want true (annotations %+v)", tool.Name, tool.Annotations)
+		}
+	}
+	for name, seen := range read {
+		if !seen {
+			t.Errorf("tools/list lacks %s", name)
+		}
+	}
 
-			if err := s.closeAndWait(t); err != nil {
-				t.Errorf("action after the client closed = %v, want nil", err)
-			}
-		})
+	if err := s.closeAndWait(t); err != nil {
+		t.Errorf("action after the client closed = %v, want nil", err)
 	}
 }
 
@@ -312,36 +307,38 @@ func TestMCPOutlivesTimeout(t *testing.T) {
 
 // TestServerConfig checks the mcpserver.Config the action builds from the
 // flags: the read tools are read-only unless discovery may write Dash's
-// preferences (no -api-url and no -no-auto-setup), serverInfo.version is
+// preferences (no -api-url and -auto-setup given), serverInfo.version is
 // cfg.Version, the default format is the parsed -format, and handler panics
 // are logged to stderr.
 func TestServerConfig(t *testing.T) {
 	tests := []struct {
 		name         string
 		apiURL       string
-		noAutoSetup  bool
+		autoSetup    bool
 		wantReadOnly bool
 	}{
-		{name: "discovery with setup", apiURL: "", noAutoSetup: false, wantReadOnly: false},
-		{name: "discovery without setup", apiURL: "", noAutoSetup: true, wantReadOnly: true},
-		{name: "api-url", apiURL: "http://127.0.0.1:1", noAutoSetup: false, wantReadOnly: true},
-		{name: "api-url without setup", apiURL: "http://127.0.0.1:1", noAutoSetup: true, wantReadOnly: true},
+		// No flags: auto-setup is opt-in, so discovery never writes and the
+		// read tools are read-only.
+		{name: "discovery without setup (default)", apiURL: "", autoSetup: false, wantReadOnly: true},
+		{name: "discovery with setup", apiURL: "", autoSetup: true, wantReadOnly: false},
+		{name: "api-url", apiURL: "http://127.0.0.1:1", autoSetup: false, wantReadOnly: true},
+		{name: "api-url with setup", apiURL: "http://127.0.0.1:1", autoSetup: true, wantReadOnly: true},
 	}
 	for _, tt := range tests {
 		for _, f := range []render.Format{render.FormatJSON, render.FormatMarkdown} {
 			t.Run(tt.name+"/"+f.String(), func(t *testing.T) {
 				cfg := config.Config{
-					Format:      "json",
-					Timeout:     waitFor,
-					APIURL:      tt.apiURL,
-					NoAutoSetup: tt.noAutoSetup,
-					Version:     "9.8.7-test",
+					Format:    "json",
+					Timeout:   waitFor,
+					APIURL:    tt.apiURL,
+					AutoSetup: tt.autoSetup,
+					Version:   "9.8.7-test",
 				}
 				var errW bytes.Buffer
 				got := serverConfig(cfg, f, &errW)
 
 				if got.ReadOnly != tt.wantReadOnly {
-					t.Errorf("ReadOnly = %v, want %v (APIURL %q, NoAutoSetup %v)", got.ReadOnly, tt.wantReadOnly, tt.apiURL, tt.noAutoSetup)
+					t.Errorf("ReadOnly = %v, want %v (APIURL %q, AutoSetup %v)", got.ReadOnly, tt.wantReadOnly, tt.apiURL, tt.autoSetup)
 				}
 				if got.Version != cfg.Version {
 					t.Errorf("Version = %q, want cfg.Version %q", got.Version, cfg.Version)

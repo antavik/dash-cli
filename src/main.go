@@ -159,7 +159,7 @@ Flags:
   -f, -format json|markdown   output format (default json)
   -timeout 30s                deadline for each operation
   -no-auto-launch             never launch Dash
-  -no-auto-setup              never write Dash preferences
+  -auto-setup                 let dash-cli turn on Dash's API in its preferences
   -api-url URL                Dash API base URL (env DASH_API_URL)
   -v                          debug logs to stderr
   -version                    print version and exit

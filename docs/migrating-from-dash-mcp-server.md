@@ -94,9 +94,17 @@ These additions don't break existing clients:
 
 **Before:** `load_documentation_page` fetched the URL directly. It never checked Dash first.
 
-**Now:** it finds Dash first, like every other tool. If Dash is not running, it starts Dash. If Dash's API is off, it turns the API on in Dash's preferences.
+**Now:** it finds Dash first, like every other tool. If Dash is not running, it starts Dash. If Dash's API is off, the call fails (see [Dash's API is no longer turned on silently](#dashs-api-is-no-longer-turned-on-silently)), even though Dash could still serve the page.
 
-**What to do:** nothing, if that is fine with you. To stop it, start the server with `-no-auto-launch` and/or `-no-auto-setup`, for example `"args": ["mcp", "-no-auto-launch", "-no-auto-setup"]`. Note that with `-no-auto-setup`, page loads fail while Dash's API is off, even though Dash could still serve the page.
+**What to do:** nothing, if that is fine with you. To stop it from starting Dash, start the server with `-no-auto-launch`, for example `"args": ["mcp", "-no-auto-launch"]`.
+
+### Dash's API is no longer turned on silently
+
+**Before:** when Dash's API was off in Dash's settings, the server turned it on by writing `DHAPIServerEnabled YES` to Dash's preferences, without asking.
+
+**Now:** dash-cli never changes Dash's settings unless you ask it to. When the API is off, the call fails as "Dash unavailable" (exit 3 on the CLI) with a message that tells you to turn it on. With `-auto-setup`, dash-cli turns it on for you, as the Python server did.
+
+**What to do:** turn the API on once in Dash under Settings → Integration. If you prefer the old behavior, add `-auto-setup`, for example `"args": ["mcp", "-auto-setup"]`.
 
 ### Long pages come in chunks
 
