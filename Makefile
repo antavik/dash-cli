@@ -32,6 +32,10 @@ GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 GOVULNCHECK_VERSION := v1.8.0
 GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
+# Prints a blank line and a "==> title" header, so each step of a target
+# stands out in the output. Use: $(SECTION) "title"
+SECTION := @printf '\n==> %s\n'
+
 SHA256 := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
 
 .DEFAULT_GOAL := all
@@ -48,9 +52,10 @@ release: lint test vuln ## Build ./dash-cli without debug info
 	go build $(RELEASE_FLAGS) -o $(BINARY) $(PKG)
 
 test: ## Run tests with the race detector and check total coverage
-	@echo "==> unit + regression tests (race detector)"
+	$(SECTION) "unit + regression tests (race detector)"
 	go test -race -coverpkg=./... -coverprofile=$(COVERAGE_FILE) ./...
 	@$(MAKE) --no-print-directory regression-report
+	$(SECTION) "coverage"
 	@go tool cover -func=$(COVERAGE_FILE) | awk -v min=$(COVERAGE_MIN) '/^total:/ { total = $$3 + 0 } \
 		END { printf "total coverage %.1f%% (minimum %s%%)\n", total, min; \
 		if (total < min) { print "coverage below minimum" > "/dev/stderr"; exit 1 } }'
@@ -59,16 +64,20 @@ regression: ## Run only the end-to-end scripts in src/testdata/script
 	go test ./src -run TestScript -count=1 -v
 
 regression-report: ## List each regression script and its result
-	@echo "==> regression scripts (src/testdata/script):"
+	$(SECTION) "regression scripts (src/testdata/script)"
 	@go test ./src -run TestScript -count=1 -v 2>&1 | \
 		awk '/^ *--- (PASS|FAIL|SKIP): TestScript\// { printf "    %s %s\n", $$2, $$3 }'
 
 lint: ## Run golangci-lint, check that go.mod is tidy and that dashapitest stays out of the binary
+	$(SECTION) "golangci-lint"
 	$(GOLANGCI_LINT) run ./...
+	$(SECTION) "go.mod is tidy"
 	go mod tidy -diff
+	$(SECTION) "dashapitest stays out of the binary"
 	test -z "$$(go list -deps ./src | grep dashapitest)"
 
 vuln: ## Check deps and the local Go's standard library for known vulnerabilities
+	$(SECTION) "govulncheck"
 	$(GOVULNCHECK) ./...
 
 fmt: ## Format the code
