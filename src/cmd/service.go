@@ -48,7 +48,7 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 	if err != nil {
 		return dash.Options{}, 0, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
-	statusFile, err := defaultStatusFile()
+	statusFile, err := DefaultStatusFile()
 	// Only discovery reads the status file, so an unknown home directory
 	// matters only without an API URL. Failing here beats launching Dash and
 	// then polling a status file that cannot be found.
@@ -70,10 +70,10 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 	return opts, f, nil
 }
 
-// defaultStatusFile returns the path of Dash's status.json, where Dash
+// DefaultStatusFile returns the path of Dash's status.json, where Dash
 // writes its API port: ~/Library/Application Support/Dash/.dash_api_server/
 // status.json, as in the Python server.
-func defaultStatusFile() (string, error) {
+func DefaultStatusFile() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("finding Dash's status file: %w", err)

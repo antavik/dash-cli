@@ -1070,7 +1070,7 @@ Worktree: `feat-m4-release`.
 
 **Task.** A small suite that runs only on request, on the Mac, against the running Dash. `test` writes it; all product code already exists, so the tests are expected to pass on their first run against a healthy Dash. A failure means a product bug for `make`.
 
-**Test file:** `src/integration_test.go` with `//go:build integration` (create) · **Run:** `go test -tags integration ./src -run Integration -v`
+**Test file:** `src/integration_test.go` with `//go:build integration` (create) · **Run:** `go test -tags integration ./src -run Integration -count=1 -v`
 
 **Acceptance criteria**
 - [ ] The Service is built with `AutoLaunch` and `AutoSetup` off and the real status file, so the suite never changes Dash's settings; when Dash is not running the tests skip with a clear message.

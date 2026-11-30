@@ -1,5 +1,11 @@
 version: "2"
 
+run:
+  # Type-check and lint src/integration_test.go too. No other step compiles
+  # it, and its tests only run on request against the user's Dash.
+  build-tags:
+    - integration
+
 linters:
   # On top of the standard set: errcheck, govet, ineffassign, staticcheck, unused.
   enable:
