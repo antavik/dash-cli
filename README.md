@@ -38,6 +38,37 @@ make build
 
 This builds `./dash-cli`. Don't use `go install`: the main package lives in `src/`, so the binary would be named `src`.
 
+## Set up your agents
+
+`dash-cli install` adds the MCP server and the agent skill to the coding agents it finds on your `PATH`. It supports Claude Code (`claude`) and opencode (`opencode`, v2 for the MCP server).
+
+```sh
+dash-cli install      # list the agents it found, ask which ones to set up
+dash-cli install -y   # set up every agent it found without asking
+```
+
+Each agent you pick gets:
+
+- **The MCP server `dash-api`**, registered through the agent's own CLI and pointing at the absolute path of the `dash-cli` you ran:
+  - Claude Code: `claude mcp add-json -s user dash-api …`, which makes it available in every project.
+  - opencode: `opencode mcp add dash-api --global -- …`.
+
+  Any existing `dash-api` entry is replaced, along with its settings (for example, a `-format markdown` argument).
+- **The skill `dash-docs`**, written to:
+  - Claude Code: `~/.claude/skills/dash-docs/SKILL.md` (or `$CLAUDE_CONFIG_DIR/skills/…`).
+  - opencode: `~/.config/opencode/skills/dash-docs/SKILL.md` (or `$XDG_CONFIG_HOME/opencode/skills/…`).
+
+Notes:
+
+- Restart running agent sessions afterwards.
+- Run `dash-cli install` again after you upgrade dash-cli, so the installed skill matches the new binary.
+- opencode v1 gets only the skill, because its MCP setup is interactive.
+- A Claude Code server named `dash-api` at local or project scope takes precedence over the user-scope one that `install` adds.
+- `install` looks for agents on `PATH` only, so an agent you run only through a shell alias (such as Claude Code's old `~/.claude/local` install) is not found.
+- Run `install` from an installed `dash-cli`, not from `go run` or a temporary directory: the agents keep calling the path that `install` registers.
+
+To set things up by hand instead, follow the next two sections.
+
 ## MCP client setup
 
 Use the server key `dash-api`. The tools then show up as `mcp__dash-api__*`, the same names the Python server had.
@@ -92,6 +123,7 @@ dash-cli [flags] <command>
 | `search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]` | Search docsets and snippets |
 | `page <load_url> [-offset n]` | Load a documentation page as Markdown content |
 | `fts enable <identifier>` | Enable full-text search for a docset |
+| `install [-y]` | Add the MCP server and skill to local agents (Claude Code, opencode) |
 | `skill` | Print the agent skill (SKILL.md) |
 | `mcp` | Run the MCP server on stdio |
 
@@ -128,7 +160,7 @@ Global flags (they work before or after the command):
 
 ## Agent skill
 
-For agents that have a shell, such as Claude Code, a skill costs less context than MCP. The skill ships inside the binary, so it always matches it. Install or update it with:
+For agents that have a shell, such as Claude Code, a skill costs less context than MCP. The skill ships inside the binary, so it always matches it. `dash-cli install` writes it for you (see [Set up your agents](#set-up-your-agents)). To install or update it by hand:
 
 ```sh
 mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md

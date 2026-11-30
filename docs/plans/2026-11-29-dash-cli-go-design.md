@@ -77,7 +77,7 @@ It is **not a web server** and never listens on a socket. Its only network traff
 
 ```mermaid
 flowchart LR
-    MAIN["src/main.go<br/>global flags · parseCommandLine · help · run<br/>blank-imports src/cmd/*"] --> CMDS["src/cmd/&lt;name&gt;/<br/>docsets · search · page · fts · mcp · skill<br/>(self-register via cmd.Register)"]
+    MAIN["src/main.go<br/>global flags · parseCommandLine · help · run<br/>blank-imports src/cmd/*"] --> CMDS["src/cmd/&lt;name&gt;/<br/>docsets · search · page · fts · install · mcp · skill<br/>(self-register via cmd.Register)"]
     CMDS --> CMD["src/cmd<br/>Command · Register · IO · Action<br/>ParseArgs · WithService · Emit"]
     CMDS -->|mcp| MCPS["internal/mcpserver<br/>one file per tool"]
     CMD --> SVC
@@ -532,6 +532,7 @@ Usage: dash-cli [flags] <command>
 Commands:
   docsets                                     list installed docsets
   fts enable <identifier>                     enable full-text search for a docset
+  install [-y]                                add the MCP server and skill to local agents
   mcp                                         run the MCP server on stdio
   page <load_url> [-offset n]                 load a documentation page as Markdown content
   search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]
@@ -766,8 +767,20 @@ Clients without a shell use MCP.
 
 **Source and install:**
 - The skill lives in `src/skills/dash-docs/SKILL.md`, embedded by `src/skills/embed.go`.
-- `dash-cli skill` prints it. That is the only distribution channel, so the skill always matches the binary.
-- Install with `mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`.
+- `dash-cli skill` prints it, and `dash-cli install` writes it. Both take the text from the binary, so a freshly written skill matches it. An installed copy goes stale after an upgrade: re-run `dash-cli install`.
+- Install by hand with `mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`.
+
+**`dash-cli install`** (Linear A-100; code in `src/internal/install`, command in `src/cmd/install`):
+- Looks for `claude` and `opencode` on `PATH` only. Any opencode older than v2, or of unknown version, gets the skill only: v1's MCP config shape differs and its `mcp add` is interactive.
+- Lists the agents it found, then asks `[Y/n or numbers]` (`-y` skips the question). It reads the answer in a goroutine, so Ctrl-C exits with code 130 and installs nothing.
+- MCP server `dash-api`, added through each agent's own CLI, never by editing its config file:
+  - Claude Code: `claude mcp remove -s user dash-api` (its error is ignored), then `claude mcp add-json -s user dash-api '{"type":"stdio","command":<dash-cli>,"args":["mcp"]}'`.
+  - opencode v2: `opencode mcp add dash-api --global -- <dash-cli> mcp`, which replaces an existing entry and keeps JSONC comments.
+  - Each subprocess has `-timeout` as its deadline.
+- The registered `<dash-cli>` path is the `PATH` entry when it is the same file as `os.Executable()` (a stable Homebrew symlink), and otherwise `os.Executable()`. Temporary paths (`$TMPDIR`, `/tmp`, `go-build`) are refused.
+- The skill is written to `$CLAUDE_CONFIG_DIR|~/.claude/skills/dash-docs/SKILL.md` and `$XDG_CONFIG_HOME|~/.config/opencode/skills/dash-docs/SKILL.md`. opencode also reads `~/.claude/skills`.
+- Each agent's two steps run independently. If any step fails, the command exits 1.
+- Tests never run the real agent CLIs: every side effect goes through `install.Env`, and test `TestMain`s and `setupScript` limit `PATH`, `HOME` and the config directories to temporary locations.
 
 **Content:**
 - Frontmatter `name: dash-docs`, with a description that says when to use it.
