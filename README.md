@@ -1,3 +1,162 @@
 # dash-cli
 
 A single Go binary that serves the [Dash](https://kapeli.com/dash) documentation API to agents as an MCP server (`dash-cli mcp`) and as JSON/Markdown CLI commands.
+
+It talks to the API that Dash runs on your Mac. It never listens on a socket and needs no Python, uv or Node. When Dash is not running, dash-cli starts it in the background. When Dash's API is off, it turns it on in Dash's preferences. Both steps can be switched off (see the [global flags](#cli-usage)).
+
+It replaces the Python [`dash-mcp-server`](https://github.com/Kapeli/dash-mcp-server). To switch, see [Migrating from dash-mcp-server](docs/migrating-from-dash-mcp-server.md).
+
+## Install
+
+### Homebrew
+
+```sh
+brew install antavik/apps/dash-cli
+```
+
+### Release archive
+
+Download the archive for your platform from the [releases page](https://github.com/antavik/dash-cli/releases), check it against `checksums.txt`, unpack it and put `dash-cli` on your `PATH`.
+
+The binaries are not signed or notarized by Apple. If you downloaded the archive with a browser, macOS blocks the binary the first time. Remove the quarantine flag once:
+
+```sh
+xattr -d com.apple.quarantine dash-cli
+```
+
+Homebrew and `curl` don't set this flag, so they need no extra step.
+
+Dash runs only on macOS. The Linux builds work only with `-api-url` pointing at a forwarded Dash API, and `page` also needs Dash's doc server port, which changes each time Dash starts.
+
+### From source
+
+You need Go (the version in `go.mod`).
+
+```sh
+make build
+```
+
+This builds `./dash-cli`. Don't use `go install`: the main package lives in `src/`, so the binary would be named `src`.
+
+## MCP client setup
+
+Use the server key `dash-api`. The tools then show up as `mcp__dash-api__*`, the same names the Python server had.
+
+Claude Desktop and other clients with a JSON config:
+
+```json
+{
+  "mcpServers": {
+    "dash-api": {
+      "command": "dash-cli",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+GUI apps such as Claude Desktop may not see your shell's `PATH`. If the server fails to start, set `command` to the full path that `which dash-cli` prints, such as `/opt/homebrew/bin/dash-cli`.
+
+Claude Code (add `-s user` to make it available in every project):
+
+```sh
+claude mcp add dash-api -- dash-cli mcp
+```
+
+Results are JSON by default. For Markdown, add `-format markdown`:
+
+```sh
+claude mcp add dash-api -- dash-cli mcp -format markdown
+```
+
+or `"args": ["mcp", "-format", "markdown"]` in the JSON config. A client can still pick the format per call with the `format` parameter (`json` or `markdown`). `structuredContent` is always JSON.
+
+The server has four tools:
+
+| Tool | What it does |
+|---|---|
+| `list_installed_docsets` | List the installed docsets and their identifiers |
+| `search_documentation` | Search one or more docsets by identifier |
+| `load_documentation_page` | Load a page by the `load_url` a search returned; long pages come in chunks (`offset`, `next_offset`) |
+| `enable_docset_fts` | Turn on full-text search for a docset |
+
+## CLI usage
+
+```
+dash-cli [flags] <command>
+```
+
+| Command | What it does |
+|---|---|
+| `docsets` | List installed docsets |
+| `search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]` | Search docsets and snippets |
+| `page <load_url> [-offset n]` | Load a documentation page as Markdown content |
+| `fts enable <identifier>` | Enable full-text search for a docset |
+| `skill` | Print the agent skill (SKILL.md) |
+| `mcp` | Run the MCP server on stdio |
+
+Examples:
+
+```sh
+dash-cli docsets -f md
+dash-cli search WithTimeout -d ezfkjafw -f md
+dash-cli search sort_by -d jeibrnfh,mumpkvmm -limit 5
+dash-cli page 'http://127.0.0.1:50001/Dash/ezfkjafw/pkg.go.dev/context@go1.27.html' -f md
+dash-cli fts enable ezfkjafw
+```
+
+Notes:
+
+- A docset identifier is an opaque id such as `ezfkjafw`. Get it from `dash-cli docsets`.
+- Search for a symbol name, not a sentence.
+- Pass `page` a `load_url` exactly as `search` returned it. Quote it in the shell.
+- A long page comes in chunks. When `truncated` is true, pass `next_offset` back with `-offset`.
+- Flags and arguments can come in any order.
+- `dash-cli help <command>` shows a command's flags.
+
+Global flags (they work before or after the command):
+
+| Flag | Meaning |
+|---|---|
+| `-f`, `-format json\|markdown` | Output format (default `json`; `md` also works) |
+| `-timeout 30s` | Deadline for each operation |
+| `-no-auto-launch` | Never launch Dash |
+| `-no-auto-setup` | Never write Dash preferences |
+| `-api-url URL` | Dash API base URL (loopback only); skips discovery, launch and setup. `page` still uses the load_url's port. Env: `DASH_API_URL` |
+| `-v` | Debug logs to stderr |
+| `-version` | Print the version and exit |
+
+## Agent skill
+
+For agents that have a shell, such as Claude Code, a skill costs less context than MCP. The skill ships inside the binary, so it always matches it. Install or update it with:
+
+```sh
+mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md
+```
+
+To let the agent run it without asking each time, allow `Bash(dash-cli:*)` in `.claude/settings.json`.
+
+## Exit codes
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 0 | ok | |
+| 1 | the operation failed | Read `error`. Often a wrong docset id; see `docsets` |
+| 2 | usage error or invalid input | Fix the command line |
+| 3 | Dash unavailable | Start Dash and turn on Settings → Integration |
+| 4 | Dash trial expired | Stop; retrying won't help |
+| 5 | timeout | Retry once, or raise `-timeout` |
+
+On an operation failure, stdout still holds the result with `error` set (often with a hint), and stderr gets one line. On a usage error, stdout is empty and stderr shows the cause, followed by the usage when the command line itself is wrong. Ctrl-C exits with 130.
+
+## Troubleshooting
+
+- **See what happens.** Add `-v`. The debug log goes to stderr: where dash-cli looks for Dash, the health check, launch and setup. Under `dash-cli mcp`, stdout carries only MCP messages, so the log never breaks the session.
+- **Dash unavailable (exit 3).** Make sure Dash is installed, then in Dash open Settings → Integration and turn on the API. If you just turned it on, restart Dash.
+- **Exit 3 with `-no-auto-launch` or `-no-auto-setup`.** That is on purpose: with Dash or its API off, dash-cli fails fast instead of fixing it, and the message names the flag.
+- **Stale `load_url`.** `page` fetches from the port in the `load_url`, which is Dash's doc server, even with `-api-url`. That port changes each time Dash starts, so a `load_url` from before a restart stops working. Search again and use the new one.
+- **Gatekeeper blocks the binary.** See the `xattr` note under [Release archive](#release-archive).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -70,7 +70,7 @@ section, replace everything from `#` on (or add it when there is none) with
 An operation failure (exit 1, 3, 4, 5, or 2 for invalid input) still writes
 the result to stdout with `error` set, often with a hint on what to do next,
 and one line to stderr. A usage error (exit 2) leaves stdout empty and prints
-the cause and the usage to stderr.
+the cause to stderr.
 
 | Code | Meaning | What to do |
 |---|---|---|
