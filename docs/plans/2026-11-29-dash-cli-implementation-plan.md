@@ -1079,7 +1079,7 @@ Worktree: `feat-m4-release`.
 - [ ] `LoadPage` succeeds for every result of that search; the first page contains the query; paging ends with `NextOffset == nil`.
 - [ ] `EnableFTS` runs only on a docset whose `full_text_search` is already `"enabled"`; otherwise it skips.
 - [ ] An MCP session through the built binary (`mcp.CommandTransport`) returns `structuredContent` that decodes to the same value as the CLI's JSON for the same search.
-- [ ] Every `dash-cli` process the suite starts gets `-no-auto-launch -no-auto-setup`.
+- [ ] Every `dash-cli` process the suite starts gets `-no-auto-launch` (auto-setup is off by default since T4.4).
 
 **Test design.** The user supplies the query and docset; nothing about the user's docsets is hard-coded or committed.
 
@@ -1090,14 +1090,42 @@ Record each result in the release notes.
 | # | Step | Expected |
 |---|---|---|
 | a | Quit Dash, run `dash-cli docsets` | Dash launches in the background; results in under 15 s |
-| b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results (Q5: Dash picks the write up live) |
-| c | Quit Dash, run `dash-cli -no-auto-launch -no-auto-setup docsets` | Exit 3 in under 1 s; the message names both flags |
+| b | Turn the API off in Dash Settings, run `dash-cli -auto-setup docsets` | Prefs written (WARN log) to `com.kapeli.dashdoc` only, then results (Q5: Dash picks the write up live) |
+| b2 | API still off, run `dash-cli docsets` | Exit 3 in under 1 s, no `open`, no write; the message names Settings → Integration and `-auto-setup` |
+| c | Quit Dash, run `dash-cli -no-auto-launch docsets` | Exit 3 in under 1 s; the message names `-no-auto-launch` |
 | d | `dash-cli mcp -v` in a client; quit Dash and leave it quit; make a second call within 60 s | Dash relaunches and the call succeeds; the log shows the skipped health check, the `Unavailable`, the re-run and discovery |
 | d2 | Quit Dash; `dash-cli page <old load_url>`; then `search` and at once `page <first load_url>`; repeat after 3 relaunches | First: Dash launches, exit 1, stale hint. Then: success every time (the doc server is ready when the first `/search` returns) |
 | e | Claude Code: `claude mcp add dash-api -- dash-cli mcp -format markdown`, ask for a symbol | Tools appear as `mcp__dash-api__*`; Markdown results; paging works |
 | f | Claude Desktop with the same config | Same as (e); note which result copy it shows and counts (Q8) |
 | g | `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent runs `dash-cli … -f md` and reacts to the exit codes |
 | h | Install the released archive through Homebrew, run `dash-cli -version` | Runs without a Gatekeeper prompt; the version equals the tag |
+
+### T4.4 Auto-setup is opt-in (design v7.4, §6.1)
+
+The user decided during T4.3 b that dash-cli must not change Dash's settings without consent. Two tasks, in order.
+
+#### T4.4a Discovery: read always, write only with AutoSetup
+
+**Files to modify:** `src/internal/dash/resolver.go` · **Tests:** `src/internal/dash/resolver_test.go` (existing discovery tests; adapt the ones that assert "AutoSetup off → no `defaults` call")
+
+**Acceptance criteria**
+- [ ] The `defaults read` of both bundles runs in every discovery cycle, whatever `AutoSetup` is. `defaults write` runs only with `AutoSetup`.
+- [ ] `AutoSetup` off and at least one bundle's read exits 0 with an off value (anything `prefEnabled` rejects), and no bundle reads enabled: the cycle ends at once with `Unavailable`, `HintEnableDash`, message exactly "Dash API is off in Dash's settings: enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on.", the latch tripped, and no `open` call (even with `AutoLaunch`).
+- [ ] `AutoSetup` off and both reads fail (key missing): no write; the cycle goes on to launch exactly as before (poll, latch, messages).
+- [ ] `AutoSetup` on, no bundle enabled: `defaults write` goes only to the bundles whose read exited 0; when neither did, to both, in `bundleIDs` order. The WARN log is unchanged.
+- [ ] Messages: the case "no launch, AutoLaunch off" no longer names `-no-auto-setup` (the flag is gone): with `AutoLaunch` off and nothing written it is "Dash API not found, and -no-auto-launch is set: start Dash." whatever `AutoSetup` is. The "both flags" message is removed. Other messages are unchanged.
+- [ ] Runner `*dashapi.Error` and ctx rules are unchanged (a `*dashapi.Error` from a read ends the cycle unchanged, no latch).
+
+#### T4.4b Flags, MCP hint, docs
+
+**Files to modify:** `src/internal/config/config.go`, `src/cmd/service.go`, `src/cmd/mcp/mcp.go`, `src/main.go` (usage), `src/testdata/script/*.txtar`, `src/integration_test.go`, `README.md`, `docs/migrating-from-dash-mcp-server.md`, `src/skills/dash-docs/SKILL.md` · **Tests:** `src/internal/config/config_test.go`, `src/cmd/service_test.go`, `src/cmd/mcp/mcp_test.go`, `src/main_test.go`, the txtar scripts
+
+**Acceptance criteria**
+- [ ] `Config.NoAutoSetup` and `-no-auto-setup` are removed; `Config.AutoSetup` with `-auto-setup` (default false, usage "let dash-cli turn on Dash's API in its preferences") is added. Passing `-no-auto-setup` is now a usage error (exit 2), like any unknown flag. No environment variable.
+- [ ] `newOptions`: `AutoSetup = cfg.AutoSetup`. `mcp`: `ReadOnly = !cfg.AutoSetup || cfg.APIURL != ""`.
+- [ ] `printUsage` lists `-auto-setup` in place of `-no-auto-setup`; `TestPrintUsageAlignsSummaries` and `help.txtar` still pass.
+- [ ] Every txtar, test and the integration suite that passed `-no-auto-setup` drops it (or passes `-auto-setup` where a test needs the write). One txtar case: a fake Runner is not available end to end, so the opt-in default is covered by `service_test.go` / `mcp_test.go` asserting `AutoSetup == false` and `ReadOnly == true` without flags.
+- [ ] README: the flags table, the intro ("When Dash's API is off, dash-cli tells you; with `-auto-setup` it turns it on"), troubleshooting. Migration guide: a ⚠️ section for the new §8.4 row "Dash API off in settings" (Python wrote the pref silently; dash-cli asks you to enable it or to pass `-auto-setup`), and the `-no-auto-setup` mentions removed. SKILL.md: one line, "Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings." Body stays under the 4000-byte limit.
 
 ### M4 exit
 
