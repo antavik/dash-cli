@@ -1101,6 +1101,22 @@ Record each result in the release notes.
 | g | `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent runs `dash-cli … -f md` and reacts to the exit codes |
 | h | Install the released archive through Homebrew, run `dash-cli -version` | Runs without a Gatekeeper prompt; the version equals the tag |
 
+#### T4.3 results (2026-11-30, Dash 8.2, macOS 15, with the user)
+
+| # | Result |
+|---|---|
+| integration (T4.2) | 5/5 pass (query `map_async`, Python 3.15.2 docset); a 4-chunk page paged to the end |
+| a | ✅ quit Dash → results in 0.70 s; `open -g -j` then about 600 ms of polling |
+| b | ✅ (run before T4.4, auto-setup then on by default) pref written, picked up live in 0.40 s (Q5). It also wrote `com.kapeli.dash-setapp` on a Mac without Setapp, which led to T4.4 and T4.4c |
+| b2 | ✅ (after T4.4c) API off, no flag: no `defaults` call, `open` no-op, exit 3 after the 15 s poll with the `-auto-setup` hint; one `poll_start` and one `poll` log line. The first b2 run (v7.4) showed a stale Setapp `YES` hiding the off pref |
+| c | ✅ Dash quit, `-no-auto-launch`: exit 3 in 0.06 s, nothing launched |
+| d | ✅ MCP session: second call 55 s after the first; `health_cached` → refused → `rerun` → `open` → poll; success in 0.67 s |
+| d2 | ✅ 3 relaunches: old `load_url` exit 1 with the stale hint each time (doc server port changed every launch); search then page at once succeeded each time |
+| e | ✅ Claude Code, `claude mcp add dash-api -- <bin> mcp -format markdown`: 3 tool calls, correct Markdown answer; paging not triggered (single-chunk page) |
+| f | ✅ Claude Desktop with the JSON config (absolute command path): tools load, list → search → page, correct answer. Q8 (which copy is shown) not checked |
+| g | skipped by the user |
+| h | deferred until a GitHub remote and the tap exist |
+
 ### T4.4 Auto-setup is opt-in (design v7.4, §6.1)
 
 The user decided during T4.3 b that dash-cli must not change Dash's settings without consent. Two tasks, in order.
@@ -1137,7 +1153,7 @@ The user chose Python's Setapp logic, without its stray write, after T4.3 b2 sho
 **Acceptance criteria**
 - [ ] `Options.SetappApps []string`: the paths where the Setapp Dash app may be; Setapp Dash counts as installed when `os.Stat` of any of them succeeds. `nil` (or only `""`) means not installed. `cmd.newOptions` sets `/Applications/Setapp/Dash.app` (admin accounts) and `$HOME/Applications/Setapp/Dash.app` (standard accounts; dropped when the home directory is unknown).
 - [ ] `AutoSetup` off: no `defaults` call of any kind in a discovery cycle. The fast-fail "API is off in Dash's settings" path (T4.4a) is removed.
-- [ ] `AutoSetup` off: the "launched but did not answer within 15s." message and the "-no-auto-launch is set: start Dash." message both end with " If Dash's API is off, enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on." The open-failed message is unchanged.
+- [ ] `AutoSetup` off: the "launched but did not answer within 15s." message and the "-no-auto-launch is set: start Dash." message both end with " If Dash's API is off, -auto-setup lets dash-cli turn it on." The open-failed message is unchanged.
 - [ ] `AutoSetup` on: reads go to `com.kapeli.dashdoc`, then to `com.kapeli.dash-setapp` only when Setapp Dash is installed. Then writes go to each read bundle whose read is not enabled, in the same order (an enabled pref in one bundle does not skip the other's write). With Setapp not installed, no `com.kapeli.dash-setapp` call of any kind. WARN log when any write succeeded, unchanged otherwise.
 - [ ] Launch unchanged: `open` dashdoc, then setapp.
 - [ ] The poll logs one Debug step `poll_start` and one `poll` with the result; the probes inside the poll log nothing (the probes outside it still log as before).

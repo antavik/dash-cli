@@ -109,7 +109,7 @@ const (
 	// wantOffSuffix ends the poll and no-launch messages when AutoSetup is
 	// off: without it dash-cli never reads the pref, so an API that is off
 	// shows only as Dash not answering.
-	wantOffSuffix = " If Dash's API is off, enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on."
+	wantOffSuffix = " If Dash's API is off, -auto-setup lets dash-cli turn it on."
 	// wantNoLaunchMsg: AutoLaunch off, AutoSetup on and nothing written.
 	wantNoLaunchMsg = "Dash API not found, and -no-auto-launch is set: start Dash."
 	// wantNoLaunchOffMsg: AutoLaunch and AutoSetup off.

@@ -42,7 +42,7 @@ const prefKey = "DHAPIServerEnabled"
 // apiOffAdvice ends the poll and no-launch messages when AutoSetup is off:
 // discovery then never reads the pref, so an API that is off in Dash's
 // settings shows only as a Dash that does not answer.
-const apiOffAdvice = " If Dash's API is off, enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on."
+const apiOffAdvice = " If Dash's API is off, -auto-setup lets dash-cli turn it on."
 
 // resolve returns the client for this operation: the override's in override
 // mode (no status file, no health check, no Runner call), else the client a
