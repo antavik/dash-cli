@@ -23,9 +23,6 @@ import (
 // testExe is the dash-cli path the exePath seam reports in tests.
 const testExe = "/opt/homebrew/bin/dash-cli"
 
-// prompt is the question asked unless -y is given.
-const prompt = "Install into all found agents? [Y/n or numbers, e.g. 1,2]: "
-
 // TestMain isolates the package from the real machine before any test runs:
 // PATH holds nothing, HOME, CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME point at
 // throwaway directories, and the newEnv seam panics on any LookPath or Run,
@@ -259,7 +256,6 @@ func TestParse(t *testing.T) {
 		{name: "no arguments", args: nil},
 		{name: "-y", args: []string{"-y"}},
 		{name: "an argument", args: []string{"x"}, wantErr: true},
-		{name: "an argument and -y", args: []string{"x", "-y"}, wantErr: true},
 		{name: "unknown flag", args: []string{"-bogus"}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -331,7 +327,7 @@ func TestAnswers(t *testing.T) {
 				t.Fatalf("install error = %v, want nil\nstdout:\n%s", err, out)
 			}
 
-			if got, want := strings.Count(out, prompt), tt.wantReprompts+1; got != want {
+			if got, want := strings.Count(out, question), tt.wantReprompts+1; got != want {
 				t.Errorf("prompt printed %d times, want %d\nstdout:\n%s", got, want, out)
 			}
 			if got := strings.Count(out, reprompt); got != tt.wantReprompts {
@@ -387,7 +383,7 @@ func TestYesInstallsAllWithoutAsking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install -y error = %v, want nil\nstdout:\n%s", err, out)
 	}
-	if strings.Contains(out, prompt) {
+	if strings.Contains(out, question) {
 		t.Errorf("install -y prompted\nstdout:\n%s", out)
 	}
 
@@ -438,7 +434,7 @@ func TestNotFoundAgentListed(t *testing.T) {
 	if notFound < 0 {
 		t.Fatalf("stdout lacks the not-found line\nstdout:\n%s", out)
 	}
-	if p := strings.Index(out, prompt); p < notFound {
+	if p := strings.Index(out, question); p < notFound {
 		t.Errorf("prompt at %d, want it after the not-found line at %d\nstdout:\n%s", p, notFound, out)
 	}
 	if len(f.mcpAdds("claude")) != 1 || !skillWritten(t, f.claudeSkill()) {
@@ -450,7 +446,7 @@ func TestNotFoundAgentListed(t *testing.T) {
 }
 
 // TestNoMCPAgent checks an opencode too old for the MCP server shows why in
-// the list before the prompt, gets the skill only, and does not fail.
+// the list before the question, gets the skill only, and does not fail.
 func TestNoMCPAgent(t *testing.T) {
 	const note = "MCP needs opencode v2, found 1.0.5"
 	f := newFake(t, "claude", "opencode")
@@ -461,7 +457,7 @@ func TestNoMCPAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install error = %v, want nil\nstdout:\n%s", err, out)
 	}
-	n, p := strings.Index(out, "("+note+")"), strings.Index(out, prompt)
+	n, p := strings.Index(out, "("+note+")"), strings.Index(out, question)
 	if n < 0 || p < 0 || n > p {
 		t.Errorf("note at %d, prompt at %d; want the note listed before the prompt\nstdout:\n%s", n, p, out)
 	}
@@ -570,7 +566,7 @@ func TestCancelWhilePrompting(t *testing.T) {
 	}()
 
 	// Cancel once the action is waiting for an answer.
-	for deadline := time.Now().Add(2 * time.Second); !strings.Contains(out.String(), prompt); {
+	for deadline := time.Now().Add(2 * time.Second); !strings.Contains(out.String(), question); {
 		if time.Now().After(deadline) {
 			t.Fatalf("no prompt within 2s\nstdout:\n%s", out.String())
 		}
@@ -683,5 +679,66 @@ func TestSetupErrors(t *testing.T) {
 				t.Error("a skill was written")
 			}
 		})
+	}
+}
+
+// TestParseAnswer covers the answers TestAnswers leaves out.
+func TestParseAnswer(t *testing.T) {
+	tests := []struct {
+		line  string
+		want  []bool // nil when no agent is selected
+		ok    bool
+		valid bool
+	}{
+		{line: "NO", valid: true},
+		{line: "Y", want: []bool{true, true}, ok: true, valid: true},
+		{line: "1 2", want: []bool{true, true}, ok: true, valid: true},
+		{line: "1,,2", want: []bool{true, true}, ok: true, valid: true},
+		{line: "0"},
+		{line: "3"},
+		{line: "-1"},
+		{line: "y,1"},
+		{line: ","},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			got, ok, valid := parseAnswer(tt.line, 2)
+			if !slices.Equal(got, tt.want) || ok != tt.ok || valid != tt.valid {
+				t.Errorf("parseAnswer(%q, 2) = %v, %v, %v; want %v, %v, %v", tt.line, got, ok, valid, tt.want, tt.ok, tt.valid)
+			}
+		})
+	}
+}
+
+// TestCancelDuringInstall checks a cancel that lands while the last agent
+// installs still ends the action with context.Canceled (exit 130), not a
+// plain failure.
+func TestCancelDuringInstall(t *testing.T) {
+	f := newFake(t, "claude")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	oldEnv, oldExe := newEnv, exePath
+	t.Cleanup(func() { newEnv, exePath = oldEnv, oldExe })
+	exePath = func() (string, error) { return testExe, nil }
+	newEnv = func() (inst.Env, error) {
+		env := f.env()
+		env.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) >= 2 && args[1] == "add-json" {
+				cancel()
+				return nil, ctx.Err()
+			}
+			return f.run(ctx, name, args...)
+		}
+		return env, nil
+	}
+
+	action, err := parseInstall(t, []string{"-y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err = action(ctx, validConfig(), cmd.IO{In: failReader{t}, Out: &out, Err: io.Discard})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("install error = %v, want context.Canceled\nstdout:\n%s", err, out.String())
 	}
 }

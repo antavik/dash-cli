@@ -81,6 +81,11 @@ func execRun(home string) func(ctx context.Context, name string, args ...string)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			label := strings.Join(append([]string{filepath.Base(name)}, args[:min(len(args), 2)]...), " ")
+			// A command stopped by ctx exits with "signal: interrupt"; report
+			// the deadline or cancel instead, so -timeout gets the blame.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = fmt.Errorf("%w (%w)", ctxErr, err)
+			}
 			if msg := strings.TrimSpace(string(out)); msg != "" {
 				return out, fmt.Errorf("%s: %w: %s", label, err, msg)
 			}
@@ -103,14 +108,30 @@ func ExePath(executable string, lookPath func(string) (string, error), tempDir s
 	if lp, err := lookPath("dash-cli"); err == nil && sameFile(lp, executable) {
 		candidate = lp
 	}
+	if !filepath.IsAbs(candidate) {
+		return "", fmt.Errorf("dash-cli path %q is not absolute", candidate)
+	}
 
 	resolved := resolve(candidate)
 	if isUnder(resolved, resolve(tempDir)) ||
 		isUnder(resolved, "/tmp") || isUnder(resolved, "/private/tmp") ||
-		strings.Contains(resolved, "/go-build") {
+		inGoBuildDir(resolved) {
 		return "", fmt.Errorf("dash-cli runs from a temporary path (%s); run install from an installed dash-cli, not \"go run\"", candidate)
 	}
 	return candidate, nil
+}
+
+// goBuildDir matches the directory name "go run" builds into, e.g. go-build4242.
+var goBuildDir = regexp.MustCompile(`^go-build\d+$`)
+
+// inGoBuildDir reports whether any element of p is a Go build directory.
+func inGoBuildDir(p string) bool {
+	for _, elem := range strings.Split(p, string(filepath.Separator)) {
+		if goBuildDir.MatchString(elem) {
+			return true
+		}
+	}
+	return false
 }
 
 // sameFile reports whether a and b name the same existing file.
@@ -250,6 +271,9 @@ func Install(ctx context.Context, env Env, a Agent) Result {
 
 // addServer registers the dash-api MCP server through the agent's CLI.
 func addServer(ctx context.Context, env Env, a Agent) error {
+	if !filepath.IsAbs(env.Exe) {
+		return fmt.Errorf("dash-cli path %q is not absolute", env.Exe)
+	}
 	switch a.ID {
 	case claudeID:
 		return addClaudeServer(ctx, env, a.Path)

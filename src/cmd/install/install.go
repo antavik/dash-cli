@@ -82,12 +82,8 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 	}
 	list(stdio.Out, env.Exe, found, missing)
 
-	selected := make([]bool, len(found))
-	if yes {
-		for i := range selected {
-			selected[i] = true
-		}
-	} else {
+	selected := all(len(found))
+	if !yes {
 		var ok bool
 		selected, ok, err = ask(ctx, stdio, len(found))
 		if err != nil || !ok {
@@ -217,11 +213,7 @@ func readAnswers(r io.Reader, answers chan<- answer, stop <-chan struct{}) {
 func parseAnswer(line string, n int) (selected []bool, ok, valid bool) {
 	switch strings.ToLower(line) {
 	case "", "y", "yes":
-		selected = make([]bool, n)
-		for i := range selected {
-			selected[i] = true
-		}
-		return selected, true, true
+		return all(n), true, true
 	case "n", "no":
 		return nil, false, true
 	}
@@ -240,6 +232,15 @@ func parseAnswer(line string, n int) (selected []bool, ok, valid bool) {
 	return selected, true, true
 }
 
+// all selects every one of n agents.
+func all(n int) []bool {
+	selected := make([]bool, n)
+	for i := range selected {
+		selected[i] = true
+	}
+	return selected
+}
+
 // installSelected installs into each selected agent in order, printing one
 // result line per agent, and fails if any agent had a failed step.
 func installSelected(ctx context.Context, w io.Writer, env inst.Env, found []inst.Agent, selected []bool) error {
@@ -256,6 +257,11 @@ func installSelected(ctx context.Context, w io.Writer, env inst.Env, found []ins
 		if r.Failed() {
 			failed++
 		}
+	}
+	// A cancel during the last agent shows only in its failed steps; report
+	// it as a cancel, so the exit code is 130 wherever Ctrl-C landed.
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("install failed for %d agent(s): %w", failed, err)
 	}
 	if failed > 0 {
 		return fmt.Errorf("install failed for %d agent(s)", failed)

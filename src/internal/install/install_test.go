@@ -809,6 +809,9 @@ func TestExecRun(t *testing.T) {
 		if err == nil {
 			t.Fatal("error = nil, want the deadline to stop sleep")
 		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error = %v, want it to wrap context.DeadlineExceeded", err)
+		}
 		if elapsed := time.Since(start); elapsed > 10*time.Second {
 			t.Errorf("run took %v, want it stopped near the 100ms deadline", elapsed)
 		}
@@ -836,5 +839,32 @@ func TestOSEnv(t *testing.T) {
 	}
 	if env.Run == nil {
 		t.Error("Run = nil, want the exec runner")
+	}
+}
+
+func TestExePathAbsoluteAndNotTemporary(t *testing.T) {
+	notFound := lookPathReturning("", errors.New("not found"))
+	if got, err := ExePath("dash-cli", notFound, t.TempDir()); err == nil {
+		t.Errorf("ExePath(relative) = %q, nil; want an error", got)
+	}
+	// Only a go-build<N> directory is Go's build cache.
+	const p = "/opt/src/go-builder/dash-cli"
+	if got, err := ExePath(p, notFound, t.TempDir()); err != nil || got != p {
+		t.Errorf("ExePath(%q) = %q, %v; want it unchanged", p, got, err)
+	}
+}
+
+func TestInstallRefusesRelativeExe(t *testing.T) {
+	run := &fakeRun{}
+	env := newEnv(t, nil, nil, run)
+	env.Exe = "dash-cli"
+
+	res := Install(context.Background(), env, opencodeAgent)
+
+	if res.MCPErr == nil || !strings.Contains(res.MCPErr.Error(), "not absolute") {
+		t.Errorf("MCPErr = %v, want a not-absolute error", res.MCPErr)
+	}
+	if len(run.calls) != 0 {
+		t.Errorf("Run calls = %+v, want none", run.calls)
 	}
 }
