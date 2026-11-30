@@ -32,7 +32,8 @@ const (
 )
 
 // bundleIDs are Dash's two bundle IDs, the direct download first, then
-// Setapp's. Setup reads and writes both; launch tries them in this order.
+// Setapp's. Setup reads both and writes those whose key exists, or both;
+// launch tries them in this order.
 var bundleIDs = [...]string{"com.kapeli.dashdoc", "com.kapeli.dash-setapp"}
 
 // prefKey is the Dash preference that turns the API server on.
@@ -75,20 +76,20 @@ func (s *Service) resolve(ctx context.Context) (c *dashapi.Client, skipped bool,
 	return s.discover(ctx)
 }
 
-// discover enables, launches and waits. It returns a client once Dash
-// answers, and whether the probe that found it skipped the health check.
-// A *dashapi.Error from the Runner ends the cycle unchanged; once
-// ctx has ended, the error is ctx's, whatever the Runner returned (a killed
-// process reports only its exit status). Every other failure trips the latch
-// (see fail). The caller holds the semaphore.
+// discover reads the prefs, enables, launches and waits. It returns a
+// client once Dash answers, and whether the probe that found it skipped the
+// health check. A *dashapi.Error from the Runner ends the cycle unchanged;
+// once ctx has ended, the error is ctx's, whatever the Runner returned (a
+// killed process reports only its exit status). Every other failure trips
+// the latch (see fail). The caller holds the semaphore.
 func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
-	var wrote, launched bool
-	if s.opts.AutoSetup {
-		if wrote, err = s.setup(ctx); err != nil {
-			return nil, false, err
-		}
+	wrote, off, err := s.setup(ctx)
+	if err != nil {
+		return nil, false, err
 	}
-	if s.opts.AutoLaunch {
+	var launched bool
+	// An API off in Dash's settings stays off after a launch: no open.
+	if !off && s.opts.AutoLaunch {
 		if launched, err = s.launch(ctx); err != nil {
 			return nil, false, err
 		}
@@ -98,12 +99,10 @@ func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool
 	}
 	var msg string
 	switch {
+	case off:
+		msg = "Dash API is off in Dash's settings: enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on."
 	case wrote:
-		msg = enabledMsg
-	case !s.opts.AutoLaunch && !s.opts.AutoSetup:
-		// No file path: the message reaches the MCP client, and the path
-		// names the user's account. The probe's step record has it.
-		msg = "Dash API not found: no healthy Dash at the port in Dash's status.json, and -no-auto-launch and -no-auto-setup are set."
+		msg = "Dash API was enabled in Dash's preferences; start Dash, or restart it if it is running."
 	case !s.opts.AutoLaunch:
 		msg = "Dash API not found, and -no-auto-launch is set: start Dash."
 	default:
@@ -116,10 +115,6 @@ func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool
 	}
 	return nil, false, s.fail(msg)
 }
-
-// enabledMsg is the message of a cycle that wrote the prefs but has no
-// launched Dash to wait for.
-const enabledMsg = "Dash API was enabled in Dash's preferences; start Dash, or restart it if it is running."
 
 // fail trips the latch and returns the Unavailable error of a failed cycle,
 // which latched calls repeat. The caller holds the semaphore.
@@ -135,24 +130,39 @@ func unavailable(msg string) *dashapi.Error {
 	return &dashapi.Error{Kind: dashapi.Unavailable, Msg: msg, Hint: dashapi.HintEnableDash}
 }
 
-// setup turns the API on in Dash's preferences unless either bundle already
-// has it on. wrote reports that a write succeeded.
-func (s *Service) setup(ctx context.Context) (wrote bool, err error) {
+// setup reads the API pref of both bundles, which changes nothing, and
+// stops at the first that is on. When neither is, it writes the pref only
+// with AutoSetup (design §6.1): to the bundles whose key exists (read exit
+// 0), or to both when it exists in neither. wrote reports that a write
+// succeeded. off reports that, without AutoSetup, a bundle's key exists and
+// is not on: the user turned the API off, and only the user may turn it on.
+func (s *Service) setup(ctx context.Context) (wrote, off bool, err error) {
+	var exists []string
 	for _, id := range bundleIDs {
 		out, err := s.opts.Runner.Run(ctx, "defaults", "read", id, prefKey)
 		if stop := runErr(ctx, err); stop != nil {
-			return false, stop
+			return false, false, stop
 		}
 		on := err == nil && prefEnabled(out)
 		s.step(ctx, "defaults_read", err, slog.String("bundle", id), slog.Bool("enabled", on), outputAttr(out))
 		if on {
-			return false, nil
+			return false, false, nil
+		}
+		if err == nil {
+			exists = append(exists, id)
 		}
 	}
-	for _, id := range bundleIDs {
+	if !s.opts.AutoSetup {
+		return false, len(exists) > 0, nil
+	}
+	targets := exists
+	if len(targets) == 0 {
+		targets = bundleIDs[:]
+	}
+	for _, id := range targets {
 		out, err := s.opts.Runner.Run(ctx, "defaults", "write", id, prefKey, "YES")
 		if stop := runErr(ctx, err); stop != nil {
-			return wrote, stop
+			return wrote, false, stop
 		}
 		s.step(ctx, "defaults_write", err, slog.String("bundle", id), outputAttr(out))
 		wrote = wrote || err == nil
@@ -161,7 +171,7 @@ func (s *Service) setup(ctx context.Context) (wrote bool, err error) {
 		s.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "enabled the Dash API in Dash's preferences",
 			slog.String("key", prefKey))
 	}
-	return wrote, nil
+	return wrote, false, nil
 }
 
 // prefEnabled reports whether the output of a successful defaults read

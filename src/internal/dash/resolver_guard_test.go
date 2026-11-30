@@ -52,17 +52,31 @@ func TestLatch(t *testing.T) {
 		{
 			name:       "poll runs out after 15s",
 			autoLaunch: true,
-			script:     func(r *FakeRunner) { r.Script(openDashdoc, "", nil) },
-			cycle:      []string{openDashdoc},
+			script: func(r *FakeRunner) {
+				scriptKeyMissing(r)
+				r.Script(openDashdoc, "", nil)
+			},
+			cycle: withReads(openDashdoc),
 		},
 		{
 			name:       "fail fast: neither Dash installed",
 			autoLaunch: true,
 			script: func(r *FakeRunner) {
+				scriptKeyMissing(r)
 				r.Script(openDashdoc, notFoundOut, errExit1)
 				r.Script(openSetapp, notFoundOut, errExit1)
 			},
-			cycle: []string{openDashdoc, openSetapp},
+			cycle: withReads(openDashdoc, openSetapp),
+		},
+		{
+			name:       "fail fast: API off in Dash's settings, setup off",
+			autoLaunch: true,
+			script: func(r *FakeRunner) {
+				r.Script(readDashdoc, "0\n", nil)
+				r.Script(readSetapp, missingKeyOut, errExit1)
+				r.Script(openDashdoc, "", nil)
+			},
+			cycle: withReads(),
 		},
 		{
 			name:       "fail fast: prefs written, neither Dash installed",
@@ -131,6 +145,7 @@ func TestLatchedProbeFindsDash(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		s := newService(t, opts)
 
@@ -143,7 +158,7 @@ func TestLatchedProbeFindsDash(t *testing.T) {
 			t.Fatalf("withDash within the latch, Dash up: %v", err)
 		}
 		requireRequestRan(t, f)
-		requireCalls(t, f.runner, openDashdoc)
+		requireCalls(t, f.runner, withReads(openDashdoc)...)
 	})
 }
 
@@ -154,6 +169,7 @@ func TestLatchRerunSucceeds(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		onNthOpen(f, func(n int32) {
 			if n == 2 {
@@ -170,7 +186,7 @@ func TestLatchRerunSucceeds(t *testing.T) {
 			t.Fatalf("withDash after the latch expired: %v", err)
 		}
 		requireRequestRan(t, f)
-		requireCalls(t, f.runner, openDashdoc, openDashdoc)
+		requireCalls(t, f.runner, slices.Concat(withReads(openDashdoc), withReads(openDashdoc))...)
 	})
 }
 
@@ -183,6 +199,7 @@ func TestOpTimeoutDuringPoll(t *testing.T) {
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
 		opts.OpTimeout = opTimeout
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		s := newService(t, opts)
 
@@ -192,12 +209,12 @@ func TestOpTimeoutDuringPoll(t *testing.T) {
 		if elapsed := time.Since(start); elapsed != opTimeout {
 			t.Errorf("timed out after %v, want the OpTimeout %v", elapsed, opTimeout)
 		}
-		requireCalls(t, f.runner, openDashdoc)
+		requireCalls(t, f.runner, withReads(openDashdoc)...)
 
 		// Not latched: the next call, at once, runs the cycle again.
 		_, err = listDocsets(t.Context(), s)
 		requireDashError(t, err, dashapi.Timeout, dashapi.HintRetry)
-		requireCalls(t, f.runner, openDashdoc, openDashdoc)
+		requireCalls(t, f.runner, slices.Concat(withReads(openDashdoc), withReads(openDashdoc))...)
 	})
 }
 
@@ -210,6 +227,7 @@ func TestOpTimeoutWaitingForSemaphore(t *testing.T) {
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
 		opts.OpTimeout = opTimeout
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		// The first open hangs, deaf to its context, until release: its
 		// caller holds the semaphore past every deadline in this test.
@@ -247,7 +265,7 @@ func TestOpTimeoutWaitingForSemaphore(t *testing.T) {
 			if w.elapsed != opTimeout {
 				t.Errorf("waiter %d timed out after %v, want its OpTimeout %v", i, w.elapsed, opTimeout)
 			}
-			if want := []string{openDashdoc}; !slices.Equal(w.calls, want) {
+			if want := withReads(openDashdoc); !slices.Equal(w.calls, want) {
 				t.Errorf("Runner calls when waiter %d gave up = %q, want %q (only the holder's)", i, w.calls, want)
 			}
 		}
@@ -259,23 +277,39 @@ func TestOpTimeoutWaitingForSemaphore(t *testing.T) {
 // at once, runs the cycle again and fails with the Runner's error, not the
 // latch's Unavailable with HintEnableDash (design §6.1 diagram, §7.2).
 func TestRunnerErrorDoesNotLatch(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		runnerErr := &dashapi.Error{Kind: dashapi.Unavailable, Msg: "runner refused", Hint: dashapi.HintSetAPIURL}
-		f := newFakeDash(t, nil)
-		opts := f.launchOptions(t)
-		opts.AutoSetup = false
-		f.runner.Script(openDashdoc, "", runnerErr)
-		s := newService(t, opts)
+	tests := []struct {
+		name    string
+		failing string // the command that returns the error
+		// cycle is the Runner calls of one cycle, the failing one last.
+		cycle []string
+	}{
+		{"from the first open", openDashdoc, withReads(openDashdoc)},
+		// AutoSetup is off, but the reads run in every cycle.
+		{"from defaults read", readDashdoc, []string{readDashdoc}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runnerErr := &dashapi.Error{Kind: dashapi.Unavailable, Msg: "runner refused", Hint: dashapi.HintSetAPIURL}
+				f := newFakeDash(t, nil)
+				opts := f.launchOptions(t)
+				opts.AutoSetup = false
+				scriptKeyMissing(f.runner)
+				f.runner.Script(openDashdoc, "", nil)
+				f.runner.Script(tt.failing, "", runnerErr)
+				s := newService(t, opts)
 
-		for i := range 2 {
-			_, err := listDocsets(t.Context(), s)
-			var de *dashapi.Error
-			if !errors.As(err, &de) || de != runnerErr {
-				t.Errorf("call %d: error = %#v, want the Runner's *dashapi.Error unchanged", i, err)
-			}
-		}
-		requireCalls(t, f.runner, openDashdoc, openDashdoc)
-	})
+				for i := range 2 {
+					_, err := listDocsets(t.Context(), s)
+					var de *dashapi.Error
+					if !errors.As(err, &de) || de != runnerErr {
+						t.Errorf("call %d: error = %#v, want the Runner's *dashapi.Error unchanged", i, err)
+					}
+				}
+				requireCalls(t, f.runner, slices.Concat(tt.cycle, tt.cycle)...)
+			})
+		})
+	}
 }
 
 // TestSuccessfulCycleDoesNotLatch checks that only a failed cycle trips the
@@ -286,6 +320,7 @@ func TestSuccessfulCycleDoesNotLatch(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		onNthOpen(f, func(int32) { dashUpAfter(f, 300*time.Millisecond) })
 		s := newService(t, opts)
@@ -298,7 +333,7 @@ func TestSuccessfulCycleDoesNotLatch(t *testing.T) {
 		if _, err := listDocsets(t.Context(), s); err != nil {
 			t.Fatalf("call after Dash quit, within %v of a successful cycle: %v, want a relaunch", latchWindow, err)
 		}
-		requireCalls(t, f.runner, openDashdoc, openDashdoc)
+		requireCalls(t, f.runner, slices.Concat(withReads(openDashdoc), withReads(openDashdoc))...)
 		requireRequestRan(t, f)
 	})
 }
@@ -320,6 +355,7 @@ func TestConcurrentDiscovery(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoSetup = false
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				if tt.dashUp {
 					onNthOpen(f, func(int32) { dashUpAfter(f, 1100*time.Millisecond) })
@@ -337,7 +373,7 @@ func TestConcurrentDiscovery(t *testing.T) {
 				}
 				wg.Wait()
 
-				requireCalls(t, f.runner, openDashdoc)
+				requireCalls(t, f.runner, withReads(openDashdoc)...)
 				for i, r := range results {
 					if tt.dashUp {
 						if r.err != nil {
@@ -364,6 +400,7 @@ func TestWaiterProbesAgain(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		onNthOpen(f, func(int32) { dashUpAfter(f, 1100*time.Millisecond) })
 		s := newService(t, opts)
@@ -385,7 +422,7 @@ func TestWaiterProbesAgain(t *testing.T) {
 		if err != nil {
 			t.Fatalf("second caller: %v", err)
 		}
-		requireCalls(t, f.runner, openDashdoc)
+		requireCalls(t, f.runner, withReads(openDashdoc)...)
 		if end.After(first.end) {
 			t.Errorf("second caller finished %v after the first, want at once (a probe, no poll)", end.Sub(first.end))
 		}
@@ -400,6 +437,7 @@ func TestCancelledHolderHandsOver(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		// The first launch never brings Dash up; the second one does.
 		onNthOpen(f, func(n int32) {
@@ -433,7 +471,7 @@ func TestCancelledHolderHandsOver(t *testing.T) {
 			}
 		}
 		// The cancelled cycle's open, then the one of the caller that took over.
-		requireCalls(t, f.runner, openDashdoc, openDashdoc)
+		requireCalls(t, f.runner, slices.Concat(withReads(openDashdoc), withReads(openDashdoc))...)
 		requireRequestRan(t, f)
 	})
 }

@@ -78,6 +78,7 @@ func (f *fakeDash) launchingOptions(t *testing.T) Options {
 	t.Helper()
 	opts := f.discoveryOptions(statusFileOnPort(t, f))
 	opts.AutoLaunch = true
+	scriptKeyMissing(f.runner)
 	f.runner.Script(openDashdoc, "", nil)
 	return opts
 }
@@ -193,6 +194,7 @@ func TestHealthCacheFilledByPoll(t *testing.T) {
 		f := newFakeDash(t, nil)
 		opts := f.launchOptions(t)
 		opts.AutoSetup = false
+		scriptKeyMissing(f.runner)
 		f.runner.Script(openDashdoc, "", nil)
 		f.startDashOn(t, openDashdoc, 300*time.Millisecond)
 		s := newService(t, opts)
@@ -209,7 +211,7 @@ func TestHealthCacheFilledByPoll(t *testing.T) {
 		if got := since(f, mark); !slices.Equal(got, want) {
 			t.Errorf("call after the poll sent %+v, want %+v (no /health)", got, want)
 		}
-		requireCalls(t, f.runner, openDashdoc)
+		requireCalls(t, f.runner, withReads(openDashdoc)...)
 	})
 }
 
@@ -295,6 +297,7 @@ func TestFailedRequestClearsEntry(t *testing.T) {
 func TestHealthFailureClearsEntry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
+		scriptKeyMissing(f.runner)
 		s := warmService(t, f, f.discoveryOptions(statusFileOnPort(t, f)))
 
 		time.Sleep(5 * time.Second)
@@ -312,7 +315,9 @@ func TestHealthFailureClearsEntry(t *testing.T) {
 		if got := since(f, mark); !slices.Equal(got, want) {
 			t.Errorf("call back on the cached port sent %+v, want %+v", got, want)
 		}
-		requireNoRunnerCalls(t, f.runner)
+		// The failed call's cycle read the prefs (AutoSetup off: no write);
+		// the call back on the cached port ran nothing.
+		requireCalls(t, f.runner, withReads()...)
 	})
 }
 
@@ -348,7 +353,7 @@ func TestStaleSkipRerun(t *testing.T) {
 				if *runs != 2 {
 					t.Errorf("fn ran %d times, want 2 (the stale skip, then the re-run)", *runs)
 				}
-				requireCalls(t, f.runner, openDashdoc)
+				requireCalls(t, f.runner, withReads(openDashdoc)...)
 				// The first attempt's request was refused, so it is not
 				// recorded; the re-run checked health before its request.
 				want := []dashapitest.Request{req("/health", tt.relaunchOn), req("/docsets/list", tt.relaunchOn)}

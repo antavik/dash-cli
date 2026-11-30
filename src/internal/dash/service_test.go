@@ -365,6 +365,7 @@ func TestDiscoveryFailsWithLaunchAndSetupOff(t *testing.T) {
 				f := newFakeDash(t, tt.handlers)
 				opts := f.discoveryOptions(tt.setup(t, f))
 				opts.AutoLaunch, opts.AutoSetup = false, false
+				scriptKeyMissing(f.runner)
 				s := newService(t, opts)
 
 				_, err := listDocsets(t.Context(), s)
@@ -374,7 +375,9 @@ func TestDiscoveryFailsWithLaunchAndSetupOff(t *testing.T) {
 						t.Errorf("request %+v sent, want only /health checks", r)
 					}
 				}
-				requireNoRunnerCalls(t, f.runner)
+				// The reads run in every cycle; with both opt-ins off,
+				// nothing else does.
+				requireCalls(t, f.runner, withReads()...)
 			})
 		})
 	}

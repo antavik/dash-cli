@@ -72,13 +72,39 @@ func (f *fakeDash) startDashOn(t *testing.T, key string, delay time.Duration) {
 	})
 }
 
+// The exact messages of a failed discovery cycle (design §6.1, plan T4.4a).
+// The names carry a want prefix so they never clash with the package's own.
+const (
+	// wantOffMsg: AutoSetup off and a bundle reads explicitly off.
+	wantOffMsg = "Dash API is off in Dash's settings: enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on."
+	// wantNoLaunchMsg: AutoLaunch off and nothing written, whatever AutoSetup is.
+	wantNoLaunchMsg = "Dash API not found, and -no-auto-launch is set: start Dash."
+	// wantOpenFailedMsg: both opens failed and nothing written.
+	wantOpenFailedMsg = "Dash API not found, and Dash could not be launched: open failed for com.kapeli.dashdoc and com.kapeli.dash-setapp."
+	// wantEnabledMsg: AutoSetup wrote the prefs and the cycle still failed.
+	wantEnabledMsg = "Dash API was enabled in Dash's preferences; start Dash, or restart it if it is running."
+)
+
+// scriptKeyMissing makes both defaults reads report a missing key, as on a
+// Mac where Dash never toggled its API.
+func scriptKeyMissing(r *FakeRunner) {
+	r.Script(readDashdoc, missingKeyOut, errExit1)
+	r.Script(readSetapp, missingKeyOut, errExit1)
+}
+
 // scriptPrefsDisabled makes both defaults reads report a missing key and
 // both writes succeed.
 func scriptPrefsDisabled(r *FakeRunner) {
-	r.Script(readDashdoc, missingKeyOut, errExit1)
-	r.Script(readSetapp, missingKeyOut, errExit1)
+	scriptKeyMissing(r)
 	r.Script(writeDashdoc, "", nil)
 	r.Script(writeSetapp, "", nil)
+}
+
+// withReads returns calls after the defaults reads of both bundles, which
+// every discovery cycle runs first when neither reads enabled, whatever
+// AutoSetup is.
+func withReads(calls ...string) []string {
+	return append([]string{readDashdoc, readSetapp}, calls...)
 }
 
 func requireCalls(t *testing.T, r *FakeRunner, want ...string) {
@@ -127,6 +153,7 @@ func TestDiscoveryCycleStarts(t *testing.T) {
 				f := newFakeDash(t, tt.handlers)
 				opts := f.discoveryOptions(tt.setup(t, f))
 				opts.AutoLaunch = true
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				if tt.dashStarts {
 					f.startDashOn(t, openDashdoc, 0)
@@ -142,8 +169,9 @@ func TestDiscoveryCycleStarts(t *testing.T) {
 				} else {
 					requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
 				}
-				// AutoSetup is off: the cycle is the launch alone.
-				requireCalls(t, f.runner, openDashdoc)
+				// AutoSetup is off: the cycle reads, never writes, then
+				// launches.
+				requireCalls(t, f.runner, withReads(openDashdoc)...)
 			})
 		})
 	}
@@ -159,20 +187,27 @@ func TestDefaultsReadParsing(t *testing.T) {
 		name            string
 		dashdoc, setapp read
 		enabled         bool
+		// writes are the defaults writes AutoSetup sends when not enabled:
+		// only to the bundles whose read exited 0, or to both, in
+		// bundleIDs order, when neither did.
+		writes []string
 	}{
-		{"YES", read{"YES\n", nil}, missing, true},
-		{"1", read{"1\n", nil}, missing, true},
-		{"true", read{"true\n", nil}, missing, true},
-		{"True with newline", read{"True\n", nil}, missing, true},
-		{"yes lowercase", read{"yes", nil}, missing, true},
-		{"enabled in the Setapp bundle only", missing, read{"1\n", nil}, true},
-		{"NO", read{"NO\n", nil}, missing, false},
-		{"0", read{"0\n", nil}, missing, false},
-		{"0 in both bundles", read{"0\n", nil}, read{"0\n", nil}, false},
-		{"missing key exits 1", missing, missing, false},
-		// A non-zero exit means disabled, whatever the output says.
-		{"exit 1 with enabling output", read{"1\n", errExit1}, missing, false},
-		{"unknown value", read{"maybe\n", nil}, missing, false},
+		{"YES", read{"YES\n", nil}, missing, true, nil},
+		{"1", read{"1\n", nil}, missing, true, nil},
+		{"true", read{"true\n", nil}, missing, true, nil},
+		{"True with newline", read{"True\n", nil}, missing, true, nil},
+		{"yes lowercase", read{"yes", nil}, missing, true, nil},
+		{"enabled in the Setapp bundle only", missing, read{"1\n", nil}, true, nil},
+		{"NO", read{"NO\n", nil}, missing, false, []string{writeDashdoc}},
+		{"0", read{"0\n", nil}, missing, false, []string{writeDashdoc}},
+		{"false", read{"false\n", nil}, missing, false, []string{writeDashdoc}},
+		{"0 in the Setapp bundle only", missing, read{"0\n", nil}, false, []string{writeSetapp}},
+		{"0 in both bundles", read{"0\n", nil}, read{"0\n", nil}, false, []string{writeDashdoc, writeSetapp}},
+		{"missing key exits 1", missing, missing, false, []string{writeDashdoc, writeSetapp}},
+		// A non-zero exit means disabled, whatever the output says, and
+		// the key counts as missing.
+		{"exit 1 with enabling output", read{"1\n", errExit1}, missing, false, []string{writeDashdoc, writeSetapp}},
+		{"unknown value", read{"maybe\n", nil}, missing, false, []string{writeDashdoc}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,7 +233,7 @@ func TestDefaultsReadParsing(t *testing.T) {
 					}
 					return
 				}
-				requireCalls(t, f.runner, readDashdoc, readSetapp, writeDashdoc, writeSetapp)
+				requireCalls(t, f.runner, withReads(tt.writes...)...)
 			})
 		})
 	}
@@ -252,6 +287,18 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 			launcher:  openDashdoc,
 			wantCalls: []string{readDashdoc, readSetapp, openDashdoc},
 		},
+		{
+			name: "API off in the Dash bundle, no Setapp key: only the Dash bundle is written",
+			script: func(r *FakeRunner) {
+				r.Script(readDashdoc, "0\n", nil)
+				r.Script(readSetapp, missingKeyOut, errExit1)
+				r.Script(writeDashdoc, "", nil)
+				r.Script(writeSetapp, "", nil)
+				r.Script(openDashdoc, "", nil)
+			},
+			launcher:  openDashdoc,
+			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, openDashdoc},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -273,11 +320,12 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 }
 
 func TestDiscoveryOptOuts(t *testing.T) {
-	t.Run("AutoSetup off runs no defaults", func(t *testing.T) {
+	t.Run("AutoSetup off reads but never writes", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFakeDash(t, nil)
 			opts := f.launchOptions(t)
 			opts.AutoSetup = false
+			scriptPrefsDisabled(f.runner) // a write would succeed, and show
 			f.runner.Script(openDashdoc, "", nil)
 			f.startDashOn(t, openDashdoc, 0)
 			s := newService(t, opts)
@@ -285,7 +333,7 @@ func TestDiscoveryOptOuts(t *testing.T) {
 			if _, err := listDocsets(t.Context(), s); err != nil {
 				t.Fatalf("withDash: %v", err)
 			}
-			requireCalls(t, f.runner, openDashdoc)
+			requireCalls(t, f.runner, withReads(openDashdoc)...)
 		})
 	})
 	t.Run("AutoLaunch off runs no open", func(t *testing.T) {
@@ -319,6 +367,11 @@ func TestDiscoveryLogs(t *testing.T) {
 		wantWarns int
 	}{
 		{"prefs written", scriptPrefsDisabled, 1},
+		{"prefs written to the bundle that reads off only", func(r *FakeRunner) {
+			r.Script(readDashdoc, missingKeyOut, errExit1)
+			r.Script(readSetapp, "0\n", nil)
+			r.Script(writeSetapp, "", nil)
+		}, 1},
 		{"prefs already enabled", func(r *FakeRunner) {
 			r.Script(readDashdoc, "1\n", nil)
 			r.Script(readSetapp, "1\n", nil)
@@ -369,14 +422,20 @@ func TestDiscoveryFailsFast(t *testing.T) {
 		autoLaunch, autoSetup bool
 		script                func(r *FakeRunner)
 		wantCalls             []string
-		// wantMsg are substrings the message must contain, compared in
-		// lower case.
-		wantMsg []string
+		wantMsg               string // the whole message
 	}{
 		{
-			name:    "both opt-outs set",
-			script:  func(*FakeRunner) {},
-			wantMsg: []string{"-no-auto-launch", "-no-auto-setup"},
+			name:      "launch and setup off, key missing in both bundles",
+			script:    scriptPrefsDisabled,
+			wantCalls: withReads(),
+			wantMsg:   wantNoLaunchMsg,
+		},
+		{
+			name:      "launch off, setup on, API already enabled: nothing written",
+			autoSetup: true,
+			script:    func(r *FakeRunner) { r.Script(readDashdoc, "1\n", nil) },
+			wantCalls: []string{readDashdoc},
+			wantMsg:   wantNoLaunchMsg,
 		},
 		{
 			name:       "prefs written, neither Dash installed",
@@ -389,23 +448,25 @@ func TestDiscoveryFailsFast(t *testing.T) {
 			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp, openDashdoc, openSetapp},
 			// Design §6.1: the prefs were written, so the message says so
 			// even though the launch, not the opt-out, ended the cycle.
-			wantMsg: []string{"enabled", "restart"},
+			wantMsg: wantEnabledMsg,
 		},
 		{
 			name:       "setup off, neither Dash installed",
 			autoLaunch: true,
 			script: func(r *FakeRunner) {
+				scriptPrefsDisabled(r)
 				r.Script(openDashdoc, notFoundOut, errExit1)
 				r.Script(openSetapp, notFoundOut, errExit1)
 			},
-			wantCalls: []string{openDashdoc, openSetapp},
+			wantCalls: withReads(openDashdoc, openSetapp),
+			wantMsg:   wantOpenFailedMsg,
 		},
 		{
 			name:      "launch off, prefs written",
 			autoSetup: true,
 			script:    scriptPrefsDisabled,
 			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp},
-			wantMsg:   []string{"enabled", "restart"},
+			wantMsg:   wantEnabledMsg,
 		},
 	}
 	for _, tt := range tests {
@@ -423,10 +484,8 @@ func TestDiscoveryFailsFast(t *testing.T) {
 				if elapsed := time.Since(start); elapsed != 0 {
 					t.Errorf("failed after %v, want at once (no poll)", elapsed)
 				}
-				for _, want := range tt.wantMsg {
-					if !strings.Contains(strings.ToLower(msg), want) {
-						t.Errorf("message %q does not contain %q", msg, want)
-					}
+				if msg != tt.wantMsg {
+					t.Errorf("message = %q, want %q", msg, tt.wantMsg)
 				}
 				requireCalls(t, f.runner, tt.wantCalls...)
 				if strings.Contains(msg, f.dir) {
@@ -444,6 +503,96 @@ func TestDiscoveryFailsFast(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestDiscoveryAPIOffInSettings checks the opt-in rule of design §6.1 (v7.4):
+// with AutoSetup off, a bundle whose read exits 0 with an off value, and no
+// bundle enabled, ends the cycle at once: Unavailable with the settings
+// message, the latch tripped, and no write and no open, even with
+// AutoLaunch. open is scripted to bring Dash up, so a launch would show as a
+// success.
+func TestDiscoveryAPIOffInSettings(t *testing.T) {
+	type read struct {
+		out string
+		err error
+	}
+	missing := read{missingKeyOut, errExit1}
+	reads := []struct {
+		name            string
+		dashdoc, setapp read
+	}{
+		{"off in the Dash bundle, no Setapp key", read{"0\n", nil}, missing},
+		{"off in the Setapp bundle, no Dash key", missing, read{"NO\n", nil}},
+		{"off in both bundles", read{"0\n", nil}, read{"0\n", nil}},
+	}
+	for _, rd := range reads {
+		for _, autoLaunch := range []bool{true, false} {
+			name := rd.name + "/AutoLaunch off"
+			if autoLaunch {
+				name = rd.name + "/AutoLaunch on"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					f := newFakeDash(t, nil)
+					opts := f.launchOptions(t)
+					opts.AutoLaunch, opts.AutoSetup = autoLaunch, false
+					f.runner.Script(readDashdoc, rd.dashdoc.out, rd.dashdoc.err)
+					f.runner.Script(readSetapp, rd.setapp.out, rd.setapp.err)
+					f.runner.Script(writeDashdoc, "", nil)
+					f.runner.Script(writeSetapp, "", nil)
+					f.runner.Script(openDashdoc, "", nil)
+					f.runner.Script(openSetapp, "", nil)
+					f.startDashOn(t, openDashdoc, 0)
+					f.startDashOn(t, openSetapp, 0)
+					s := newService(t, opts)
+
+					start := time.Now()
+					_, err := listDocsets(t.Context(), s)
+					msg := requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
+					if msg != wantOffMsg {
+						t.Errorf("message = %q, want %q", msg, wantOffMsg)
+					}
+					if elapsed := time.Since(start); elapsed != 0 {
+						t.Errorf("failed after %v, want at once (no launch, no poll)", elapsed)
+					}
+					// Both reads, then nothing: no write, no open.
+					requireCalls(t, f.runner, withReads()...)
+
+					// The latch is tripped: a call within 30s repeats the
+					// message and runs nothing.
+					time.Sleep(10 * time.Second)
+					_, err = listDocsets(t.Context(), s)
+					if again := requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash); again != wantOffMsg {
+						t.Errorf("latched message = %q, want %q", again, wantOffMsg)
+					}
+					requireCalls(t, f.runner, withReads()...)
+				})
+			})
+		}
+	}
+
+	// An off bundle decides nothing when the other one reads enabled: the
+	// cycle launches as usual.
+	t.Run("one bundle off, the other enabled: launch as usual", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFakeDash(t, nil)
+			opts := f.launchOptions(t)
+			opts.AutoSetup = false
+			f.runner.Script(readDashdoc, "0\n", nil)
+			f.runner.Script(readSetapp, "1\n", nil)
+			f.runner.Script(writeDashdoc, "", nil)
+			f.runner.Script(writeSetapp, "", nil)
+			f.runner.Script(openDashdoc, "", nil)
+			f.startDashOn(t, openDashdoc, 0)
+			s := newService(t, opts)
+
+			if _, err := listDocsets(t.Context(), s); err != nil {
+				t.Fatalf("withDash: %v", err)
+			}
+			requireRequestRan(t, f)
+			requireCalls(t, f.runner, withReads(openDashdoc)...)
+		})
+	})
 }
 
 // A nil Runner means UnsupportedRunner: discovery that needs it ends with
@@ -512,8 +661,10 @@ func TestDiscoveryRunnerDashError(t *testing.T) {
 			wantCalls []string
 		}{
 			{"from defaults read", true, readDashdoc, []string{readDashdoc}},
+			{"from defaults read, AutoSetup off", false, readDashdoc, []string{readDashdoc}},
+			{"from the Setapp read, AutoSetup off", false, readSetapp, withReads()},
 			{"from defaults write", true, writeDashdoc, []string{readDashdoc, readSetapp, writeDashdoc}},
-			{"from the first open", false, openDashdoc, []string{openDashdoc}},
+			{"from the first open", false, openDashdoc, withReads(openDashdoc)},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -554,6 +705,7 @@ func TestDiscoveryPollFindsDash(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoSetup = false
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				f.startDashOn(t, openDashdoc, tt.startIn)
 				s := newService(t, opts)
@@ -566,7 +718,7 @@ func TestDiscoveryPollFindsDash(t *testing.T) {
 					t.Errorf("succeeded after %v, want %v (a probe every %v)", elapsed, tt.want, pollInterval)
 				}
 				requireRequestRan(t, f)
-				requireCalls(t, f.runner, openDashdoc)
+				requireCalls(t, f.runner, withReads(openDashdoc)...)
 			})
 		})
 	}
@@ -591,6 +743,7 @@ func TestDiscoveryPollRunsOut(t *testing.T) {
 					f.tr.SetPort(statusPort)
 				}
 				opts.AutoSetup = false
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				s := newService(t, opts) // OpTimeout 30s: the poll limit comes first
 
@@ -600,7 +753,7 @@ func TestDiscoveryPollRunsOut(t *testing.T) {
 				if elapsed := time.Since(start); elapsed < pollLimit || elapsed > pollLimit+pollInterval {
 					t.Errorf("failed after %v, want after the %v poll", elapsed, pollLimit)
 				}
-				requireCalls(t, f.runner, openDashdoc)
+				requireCalls(t, f.runner, withReads(openDashdoc)...)
 				if !tt.up {
 					return
 				}
@@ -625,11 +778,15 @@ func TestDiscoveryRunnerKilled(t *testing.T) {
 		blocking   string        // the command that runs until its context ends
 		cancelAt   time.Duration // 0: the OpTimeout ends it
 		wantCancel bool
+		// wantCalls are the Runner calls, the blocking one last.
+		wantCalls []string
 	}{
-		{"OpTimeout during defaults read", true, readDashdoc, 0, false},
-		{"OpTimeout during open", false, openDashdoc, 0, false},
-		{"caller cancels during defaults read", true, readDashdoc, time.Second, true},
-		{"caller cancels during open", false, openDashdoc, time.Second, true},
+		{"OpTimeout during defaults read", true, readDashdoc, 0, false, []string{readDashdoc}},
+		{"OpTimeout during defaults read, AutoSetup off", false, readDashdoc, 0, false, []string{readDashdoc}},
+		{"OpTimeout during open", false, openDashdoc, 0, false, withReads(openDashdoc)},
+		{"caller cancels during defaults read", true, readDashdoc, time.Second, true, []string{readDashdoc}},
+		{"caller cancels during the Setapp read, AutoSetup off", false, readSetapp, time.Second, true, withReads()},
+		{"caller cancels during open", false, openDashdoc, time.Second, true, withReads(openDashdoc)},
 	}
 	const opTimeout = 2 * time.Second
 	for _, tt := range tests {
@@ -655,8 +812,8 @@ func TestDiscoveryRunnerKilled(t *testing.T) {
 				_, err := listDocsets(ctx, s)
 				elapsed := time.Since(start)
 				// Once the context ends the cycle stops: no defaults write,
-				// no Setapp read, no second open.
-				requireCalls(t, f.runner, tt.blocking)
+				// no further read, no second open.
+				requireCalls(t, f.runner, tt.wantCalls...)
 				if tt.wantCancel {
 					var de *dashapi.Error
 					if !errors.Is(err, context.Canceled) || errors.As(err, &de) {

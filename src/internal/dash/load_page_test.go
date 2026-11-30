@@ -229,6 +229,7 @@ func TestLoadPageDiscoveryFirst(t *testing.T) {
 			f.tr.SetPort(docPort) // the doc server answers, the API does not
 			opts := f.discoveryOptions(writeStatus(t, f.dir, statusPort))
 			opts.AutoLaunch, opts.AutoSetup = false, false
+			scriptKeyMissing(f.runner)
 			s := newService(t, opts)
 
 			out, err := s.LoadPage(t.Context(), loadURL, 0)
@@ -239,7 +240,7 @@ func TestLoadPageDiscoveryFirst(t *testing.T) {
 					t.Errorf("page request %+v sent although discovery failed", r)
 				}
 			}
-			requireNoRunnerCalls(t, f.runner)
+			requireCalls(t, f.runner, withReads()...)
 		})
 	})
 }
