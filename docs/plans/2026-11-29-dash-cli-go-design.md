@@ -119,7 +119,7 @@ flowchart LR
 │   │   ├── docsets/docsets.go        # "dash-cli docsets"
 │   │   ├── search/search.go          # "dash-cli search <query> -d id[,id]"
 │   │   ├── page/page.go              # "dash-cli page <load_url> [-offset n]"
-│   │   ├── fts/fts.go                # "dash-cli fts enable <identifier>"
+│   │   ├── fts/fts.go                # "dash-cli fts <identifier>"
 │   │   ├── mcp/mcp.go                # "dash-cli mcp": mcpserver.Run over stdio
 │   │   └── skill/skill.go            # "dash-cli skill": print embedded SKILL.md
 │   ├── internal/
@@ -531,7 +531,7 @@ Usage: dash-cli [flags] <command>
 
 Commands:
   docsets                                     list installed docsets
-  fts enable <identifier>                     enable full-text search for a docset
+  fts <identifier>                            enable full-text search for a docset
   install [-y]                                add the MCP server and skill to local agents
   mcp                                         run the MCP server on stdio
   page <load_url> [-offset n]                 load a documentation page as Markdown content

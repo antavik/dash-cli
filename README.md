@@ -122,7 +122,7 @@ dash-cli [flags] <command>
 | `docsets` | List installed docsets |
 | `search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]` | Search docsets and snippets |
 | `page <load_url> [-offset n]` | Load a documentation page as Markdown content |
-| `fts enable <identifier>` | Enable full-text search for a docset |
+| `fts <identifier>` | Enable full-text search for a docset |
 | `install [-y]` | Add the MCP server and skill to local agents (Claude Code, opencode) |
 | `skill` | Print the agent skill (SKILL.md) |
 | `mcp` | Run the MCP server on stdio |
@@ -134,7 +134,7 @@ dash-cli docsets -f md
 dash-cli search WithTimeout -d ezfkjafw -f md
 dash-cli search sort_by -d jeibrnfh,mumpkvmm -limit 5
 dash-cli page 'http://127.0.0.1:50001/Dash/ezfkjafw/pkg.go.dev/context@go1.27.html' -f md
-dash-cli fts enable ezfkjafw
+dash-cli fts ezfkjafw
 ```
 
 Notes:

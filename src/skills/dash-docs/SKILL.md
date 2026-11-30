@@ -90,7 +90,7 @@ full-text search only when the user wants it, since it changes Dash's
 settings:
 
 ```sh
-dash-cli fts enable ezfkjafw -f json
+dash-cli fts ezfkjafw -f json
 ```
 
 ## Install

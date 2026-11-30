@@ -39,7 +39,7 @@ stderr '\Adash-cli: usage: invalid Dash API URL "http://127\.0\.0\.1": [^\n]+\n\
 exits 2 dash-cli -timeout 0 docsets
 ! stdout .
 stderr '\Adash-cli: usage: -timeout must be positive, got 0s\n\z'
-exits 2 dash-cli fts enable x -timeout -1s
+exits 2 dash-cli fts x -timeout -1s
 ! stdout .
 stderr '\Adash-cli: usage: -timeout must be positive, got -1s\n\z'
 
@@ -86,7 +86,7 @@ stderr '\Adash-cli: Dash search request to [^\n]+ timed out\. Dash may be busy o
 
 # --- exit 1: Dash failed ---
 
-exits 1 dash-cli fts enable sowobjyd
+exits 1 dash-cli fts sowobjyd
 stdout '\A\{"result":false,"identifier":"sowobjyd","error":"Dash enable_fts request failed: HTTP 500: [^\n]+"\}\n\z'
 stderr '\Adash-cli: Dash enable_fts request failed: HTTP 500: [^\n]+\n\z'
 

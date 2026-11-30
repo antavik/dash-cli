@@ -64,7 +64,7 @@ func newService(t *testing.T, apiURL string) *dash.Service {
 	return svc
 }
 
-// TestFTSEnable checks "fts enable ID" emits EnableFTS(ID) in the chosen
+// TestFTSEnable checks "fts ID" emits EnableFTS(ID) in the chosen
 // format, after asking Dash to enable that identifier.
 func TestFTSEnable(t *testing.T) {
 	tests := []struct {
@@ -72,8 +72,8 @@ func TestFTSEnable(t *testing.T) {
 		args   []string
 		format string
 	}{
-		{"json", []string{"enable", "sowobjyd"}, "json"},
-		{"markdown", []string{"enable", "sowobjyd"}, "markdown"},
+		{"json", []string{"sowobjyd"}, "json"},
+		{"markdown", []string{"sowobjyd"}, "markdown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

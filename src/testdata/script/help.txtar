@@ -8,7 +8,7 @@ stdout '^Usage: dash-cli \[flags\] <command>$'
 stdout '^Commands:$'
 # Each command's line, as in design §9.
 stdout '^  docsets +list installed docsets$'
-stdout '^  fts enable <identifier> +enable full-text search for a docset$'
+stdout '^  fts <identifier> +enable full-text search for a docset$'
 stdout '^  install \[-y\] +add the MCP server and skill to local agents$'
 stdout '^  mcp +run the MCP server on stdio$'
 stdout '^  page <load_url> \[-offset n\] +load a documentation page as Markdown content$'
