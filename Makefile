@@ -111,4 +111,4 @@ clean: ## Remove build output
 	rm -rf $(BINARY) $(DIST) $(COVERAGE_FILE)
 
 help: ## List targets
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z]+:.*## / {printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z]+:.*## / {if (n++) print ""; printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
