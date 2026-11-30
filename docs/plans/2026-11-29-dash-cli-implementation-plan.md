@@ -1091,7 +1091,7 @@ Record each result in the release notes.
 |---|---|---|
 | a | Quit Dash, run `dash-cli docsets` | Dash launches in the background; results in under 15 s |
 | b | Turn the API off in Dash Settings, run `dash-cli -auto-setup docsets` | Prefs written (WARN log) to `com.kapeli.dashdoc` only, then results (Q5: Dash picks the write up live) |
-| b2 | API still off, run `dash-cli docsets` | Exit 3 in under 1 s, no `open`, no write; the message names Settings → Integration and `-auto-setup` |
+| b2 | API still off, run `dash-cli docsets` | No `defaults` call; `open` (no-op, Dash runs); exit 3 after the 15 s poll; the message names Settings → Integration and `-auto-setup` |
 | c | Quit Dash, run `dash-cli -no-auto-launch docsets` | Exit 3 in under 1 s; the message names `-no-auto-launch` |
 | d | `dash-cli mcp -v` in a client; quit Dash and leave it quit; make a second call within 60 s | Dash relaunches and the call succeeds; the log shows the skipped health check, the `Unavailable`, the re-run and discovery |
 | d2 | Quit Dash; `dash-cli page <old load_url>`; then `search` and at once `page <first load_url>`; repeat after 3 relaunches | First: Dash launches, exit 1, stale hint. Then: success every time (the doc server is ready when the first `/search` returns) |
@@ -1126,6 +1126,21 @@ The user decided during T4.3 b that dash-cli must not change Dash's settings wit
 - [ ] `printUsage` lists `-auto-setup` in place of `-no-auto-setup`; `TestPrintUsageAlignsSummaries` and `help.txtar` still pass.
 - [ ] Every txtar, test and the integration suite that passed `-no-auto-setup` drops it (or passes `-auto-setup` where a test needs the write). One txtar case: a fake Runner is not available end to end, so the opt-in default is covered by `service_test.go` / `mcp_test.go` asserting `AutoSetup == false` and `ReadOnly == true` without flags.
 - [ ] README: the flags table, the intro ("When Dash's API is off, dash-cli tells you; with `-auto-setup` it turns it on"), troubleshooting. Migration guide: a ⚠️ section for the new §8.4 row "Dash API off in settings" (Python wrote the pref silently; dash-cli asks you to enable it or to pass `-auto-setup`), and the `-no-auto-setup` mentions removed. SKILL.md: one line, "Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings." Body stays under the 4000-byte limit.
+
+#### T4.4c Setapp handling as Python, no reads without -auto-setup (design v7.5)
+
+The user chose Python's Setapp logic, without its stray write, after T4.3 b2 showed a stale `com.kapeli.dash-setapp` `YES` (written by T4.3 b) hiding an off pref.
+
+**Files to modify:** `src/internal/dash/service.go` (`Options.SetappApp`), `src/internal/dash/resolver.go`, `src/cmd/service.go`, design-matching docs if wording changes (README troubleshooting, migration guide section on the API being off) · **Tests:** `src/internal/dash/resolver_test.go` and the other dash tests T4.4a touched, `src/cmd/service_test.go`
+
+**Acceptance criteria**
+- [ ] `Options.SetappApp string`: the path of the Setapp Dash app; Setapp Dash counts as installed when `os.Stat` of it succeeds. `""` means not installed. `cmd.newOptions` sets `/Applications/Setapp/Dash.app`.
+- [ ] `AutoSetup` off: no `defaults` call of any kind in a discovery cycle. The fast-fail "API is off in Dash's settings" path (T4.4a) is removed.
+- [ ] `AutoSetup` off: the "launched but did not answer within 15s." message and the "-no-auto-launch is set: start Dash." message both end with " If Dash's API is off, enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on." The open-failed message is unchanged.
+- [ ] `AutoSetup` on: reads go to `com.kapeli.dashdoc`, then to `com.kapeli.dash-setapp` only when Setapp Dash is installed; stop at the first enabled. If none is enabled, writes go to the same bundles, in that order. With Setapp not installed, no `com.kapeli.dash-setapp` call of any kind. WARN log unchanged.
+- [ ] Launch unchanged: `open` dashdoc, then setapp.
+- [ ] The poll logs one Debug step `poll_start` and one `poll` with the result; the probes inside the poll log nothing (the probes outside it still log as before).
+- [ ] Runner `*dashapi.Error` and ctx rules unchanged.
 
 ### M4 exit
 
@@ -1167,4 +1182,5 @@ Verdict was NEEDS WORK. All findings applied:
 
 ### v2.1 → v2.2 (T4.3 b, user decision)
 
+- T4.4c (v7.5): the user chose Python's Setapp logic without stray writes. No `defaults` call without `-auto-setup`; with it, Setapp only when installed.
 - The user decided dash-cli must not change Dash's settings without consent: auto-setup became opt-in (`-auto-setup`; design v7.4 §6.1). Added T4.4a/b; T4.2 and T4.3 rows b, b2, c updated; C8 renamed the field. The write now goes only to bundles whose key exists, which removes the stray `com.kapeli.dash-setapp` entry T4.3 b left.

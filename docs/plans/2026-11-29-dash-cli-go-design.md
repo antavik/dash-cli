@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.4** (auto-setup is opt-in: `-auto-setup`; see §6.1) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.5** (auto-setup opt-in; Setapp handling as Python, without stray writes; see §6.1) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -296,13 +296,12 @@ flowchart TD
     SEM --> A2[probe again] -- ok --> OK
     A2 -- fails --> L{latch tripped<br/>within 30s?}
     L -- yes --> FAIL[Unavailable, fast]
-    L -- no --> R["defaults read com.kapeli.dashdoc / com.kapeli.dash-setapp DHAPIServerEnabled<br/>(read only; always)"]
-    R --> W{enabled in either?}
-    W -- yes --> LA{AutoLaunch?}
-    W -- "no" --> S{AutoSetup?}
-    S -- "no, and a bundle reads explicitly off" --> T
-    S -- "no, key missing everywhere" --> LA
-    S -- yes --> WR["defaults write … DHAPIServerEnabled YES<br/>(bundles whose key exists; both if none; WARN log)"]
+    L -- no --> S{AutoSetup?}
+    S -- no --> LA{AutoLaunch?}
+    S -- yes --> R["defaults read … DHAPIServerEnabled<br/>com.kapeli.dashdoc, and com.kapeli.dash-setapp<br/>only if Setapp Dash is installed"]
+    R --> W{enabled in any?}
+    W -- yes --> LA
+    W -- no --> WR["defaults write … DHAPIServerEnabled YES<br/>(the same bundles; WARN log)"]
     WR --> LA
     LA -- yes --> O["open -g -j -b com.kapeli.dashdoc<br/>|| open -g -j -b com.kapeli.dash-setapp"]
     O -- "one exited 0" --> P["poll every 200ms, up to 15s: probe"]
@@ -313,10 +312,11 @@ flowchart TD
 ```
 
 - **Probe on every operation:** read the status file, then `GET /health` with a 2 s timeout. The Python server does both on every call; we skip the health request when the same port passed it less than 60 s ago (§6.2).
-- **Auto-setup is opt-in (v7.4).** dash-cli writes Dash's preferences only with `-auto-setup`, never by default: changing another app's settings needs the user's consent. The Python server always wrote them (§8.4). The reads run in every cycle, since reading changes nothing:
-  - A bundle whose key exists but is not enabled (read exits 0 with anything but `YES`, `1` or `true`; Dash writes `0`) without `-auto-setup` ends the cycle at once: `Unavailable`, message "Dash API is off in Dash's settings: enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on.", latch tripped, no `open`. Launching would only wait 15 s for an API that stays off.
-  - A key missing in both bundles (Dash never toggled it, or not installed) does not decide anything: the cycle goes on to launch, as before.
-  - With `-auto-setup`, the write goes only to the bundles whose key exists (read exit 0), so a Mac without the Setapp build gets no `com.kapeli.dash-setapp` entry (found in T4.3 b). When the key exists in neither, both are written, as before.
+- **Auto-setup is opt-in (v7.4, v7.5).** dash-cli touches Dash's preferences only with `-auto-setup`, never by default: changing another app's settings needs the user's consent. The Python server always wrote them (§8.4).
+  - **Without `-auto-setup`** there is no `defaults` call at all, read or write, as in the Python server minus its write. An API that is off shows as a launch whose poll times out; that message (and the one for no launch) adds "or rerun with -auto-setup to let dash-cli turn it on".
+  - **With `-auto-setup`**, the bundles are `com.kapeli.dashdoc`, plus `com.kapeli.dash-setapp` only when Setapp Dash is installed (`Options.SetappApp` exists; `cmd` sets `/Applications/Setapp/Dash.app`, where Setapp installs its apps). They are read, and written only when none reads enabled. Python writes both IDs unconditionally; the installed check is the one deviation, so a Mac without Setapp Dash gets no `com.kapeli.dash-setapp` entry (the stray entry T4.3 b left; v7.4's "read always" let that stale `YES` hide an off pref in T4.3 b2).
+  - **Launch** keeps Python's fallback: `open -b com.kapeli.dashdoc`, then `com.kapeli.dash-setapp`. A failed `open` changes nothing.
+  - **Logs:** the poll logs one step when it starts and one with its result, not one per probe.
 - **Poll only if an `open` exited 0.** If Dash isn't installed, or `-no-auto-launch` is set, the call fails at once, even when this cycle wrote prefs. In that case the message says the API was enabled in Dash's preferences and Dash must be started or restarted.
 - Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. With `-auto-setup` on a Mac without Dash this leaves one small preference entry per bundle ID; the latch keeps it from repeating.
 - `defaults read`: a non-zero exit means disabled. Output `YES`, `1` or `true` (case-insensitive, trimmed) means enabled. Confirmed in M0: Dash's own toggle stores a boolean (`1` on, `0` off), and a missing key exits 1.
@@ -638,7 +638,7 @@ A trailing `/` is allowed.
 **Failures.** A dial error on the page's port means Dash relaunched and the doc server moved. `classify` makes it `Failed` with the stale-URL hint (§7.2). Like any failed request it clears the health entry, and it never triggers the §6.2 re-run, which keys on `Unavailable`. Consequences:
 - Within 60 s of Dash quitting, `LoadPage` reports a stale `load_url` and does not relaunch Dash; the next search relaunches it through the re-run.
 - When Dash is down, `LoadPage` launches it (a side effect), but the new Dash has no doc server until a search, so an old `load_url` still ends with the stale hint.
-- When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: by default it fails `Unavailable` (the pref reads off), and with `-auto-setup` it writes the API pref first.
+- When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: by default it fails `Unavailable` after the poll, and with `-auto-setup` it writes the API pref first.
 
 **What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` rejects ASCII control characters in the query, but C1 and bidi controls written as UTF-8 pass, and the query is sent as is; Dash's own pages ignore unknown parameters. Every URL that ends up in an error message goes through `Printable`.
 
