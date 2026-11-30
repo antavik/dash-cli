@@ -130,6 +130,17 @@ func TestNewOptionsFields(t *testing.T) {
 			if opts.OpTimeout != tt.wantTimeout {
 				t.Errorf("OpTimeout = %v, want %v", opts.OpTimeout, tt.wantTimeout)
 			}
+			// Where Setapp installs its apps: /Applications/Setapp for admin
+			// accounts, ~/Applications/Setapp for standard ones. With
+			// -auto-setup, discovery touches com.kapeli.dash-setapp only
+			// when one of them exists.
+			wantSetapp := []string{
+				"/Applications/Setapp/Dash.app",
+				filepath.Join(home, "Applications", "Setapp", "Dash.app"),
+			}
+			if !slices.Equal(opts.SetappApps, wantSetapp) {
+				t.Errorf("SetappApps = %q, want %q", opts.SetappApps, wantSetapp)
+			}
 			wantStatus := filepath.Join(home, "Library", "Application Support", "Dash", ".dash_api_server", "status.json")
 			if opts.StatusFile != wantStatus {
 				t.Errorf("StatusFile = %q, want %q", opts.StatusFile, wantStatus)

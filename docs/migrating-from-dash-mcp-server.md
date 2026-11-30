@@ -102,7 +102,11 @@ These additions don't break existing clients:
 
 **Before:** when Dash's API was off in Dash's settings, the server turned it on by writing `DHAPIServerEnabled YES` to Dash's preferences, without asking.
 
-**Now:** dash-cli never changes Dash's settings unless you ask it to. When the API is off, the call fails as "Dash unavailable" (exit 3 on the CLI) with a message that tells you to turn it on. With `-auto-setup`, dash-cli turns it on for you, as the Python server did.
+**Now:** dash-cli never reads or changes Dash's settings unless you ask it to. When the API is off, Dash is launched as before (unless `-no-auto-launch` is set), but its API never answers: after about 15 seconds the call fails as "Dash unavailable" (exit 3 on the CLI) with a message that tells you to turn the API on. With `-auto-setup`, dash-cli turns it on for you, like the Python server, with three differences:
+
+- It reads the preference of each Dash edition first and writes `DHAPIServerEnabled YES` only to the editions where it is off. The Python server wrote both every time.
+- It touches the Setapp edition's preference (`com.kapeli.dash-setapp`) only when Setapp Dash is installed, in `/Applications/Setapp/Dash.app` or `~/Applications/Setapp/Dash.app`.
+- It writes before it launches Dash, so a Dash it starts has the API on from the start. The Python server wrote after the launch.
 
 **What to do:** turn the API on once in Dash under Settings → Integration. If you prefer the old behavior, add `-auto-setup`, for example `"args": ["mcp", "-auto-setup"]`.
 

@@ -2,7 +2,7 @@
 
 A single Go binary that serves the [Dash](https://kapeli.com/dash) documentation API to agents as an MCP server (`dash-cli mcp`) and as JSON/Markdown CLI commands.
 
-It talks to the API that Dash runs on your Mac. It never listens on a socket and needs no Python, uv or Node. When Dash is not running, dash-cli starts it in the background; `-no-auto-launch` turns that off. When Dash's API is off, dash-cli tells you; with `-auto-setup` it turns it on in Dash's preferences (see the [global flags](#cli-usage)).
+It talks to the API that Dash runs on your Mac. It never listens on a socket and needs no Python, uv or Node. When Dash is not running, dash-cli starts it in the background; `-no-auto-launch` turns that off. dash-cli never reads or changes Dash's settings unless you pass `-auto-setup`; with it, dash-cli turns the API on in Dash's preferences when it is off (see the [global flags](#cli-usage)).
 
 It replaces the Python [`dash-mcp-server`](https://github.com/Kapeli/dash-mcp-server). To switch, see [Migrating from dash-mcp-server](docs/migrating-from-dash-mcp-server.md).
 
@@ -153,7 +153,7 @@ On an operation failure, stdout still holds the result with `error` set (often w
 
 - **See what happens.** Add `-v`. The debug log goes to stderr: where dash-cli looks for Dash, the health check, launch and setup. Under `dash-cli mcp`, stdout carries only MCP messages, so the log never breaks the session.
 - **Dash unavailable (exit 3).** Make sure Dash is installed, then in Dash open Settings → Integration and turn on the API. If you just turned it on, restart Dash.
-- **Exit 3, "Dash API is off in Dash's settings".** dash-cli found the API turned off and, by default, does not change Dash's settings. Turn it on in Dash under Settings → Integration, or rerun once with `-auto-setup` to let dash-cli turn it on for you.
+- **Exit 3 after about 15 s, "Dash was launched but did not answer".** Dash started but its API never answered, most often because the API is off in Dash's settings. By default dash-cli neither reads nor changes Dash's settings, so it cannot tell. Turn the API on in Dash under Settings → Integration, or rerun once with `-auto-setup` to let dash-cli turn it on for you.
 - **Exit 3 with `-no-auto-launch`.** That is on purpose: with Dash not running, dash-cli fails fast instead of starting it, and the message names the flag.
 - **Stale `load_url`.** `page` fetches from the port in the `load_url`, which is Dash's doc server, even with `-api-url`. That port changes each time Dash starts, so a `load_url` from before a restart stops working. Search again and use the new one.
 - **Gatekeeper blocks the binary.** See the `xattr` note under [Release archive](#release-archive).

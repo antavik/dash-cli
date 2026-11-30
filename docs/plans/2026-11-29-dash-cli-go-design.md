@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.5** (auto-setup opt-in; Setapp handling as Python, without stray writes; see §6.1) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.5** (auto-setup opt-in; Setapp handling as Python, without stray writes, decided per bundle; see §6.1) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -250,6 +250,7 @@ type Options struct {
     BaseURL    string            // -api-url / DASH_API_URL; "" = discover. Loopback http, numeric port, empty path
     StatusFile string            // default ~/Library/Application Support/Dash/.dash_api_server/status.json
     AutoLaunch, AutoSetup bool
+    SetappApps []string          // where Setapp Dash may be; installed when os.Stat of any succeeds; nil = not installed
     OpTimeout  time.Duration     // per-operation deadline incl. discovery (default 30s)
     Runner     Runner            // ExecRunner on darwin, UnsupportedRunner elsewhere (chosen in cmd.WithService)
     Transport  http.RoundTripper // nil → DefaultTransport clone with Proxy=nil; dashapi.New always wraps it in the policy client
@@ -299,9 +300,9 @@ flowchart TD
     L -- no --> S{AutoSetup?}
     S -- no --> LA{AutoLaunch?}
     S -- yes --> R["defaults read … DHAPIServerEnabled<br/>com.kapeli.dashdoc, and com.kapeli.dash-setapp<br/>only if Setapp Dash is installed"]
-    R --> W{enabled in any?}
-    W -- yes --> LA
-    W -- no --> WR["defaults write … DHAPIServerEnabled YES<br/>(the same bundles; WARN log)"]
+    R --> W{any bundle<br/>not enabled?}
+    W -- no --> LA
+    W -- yes --> WR["defaults write … DHAPIServerEnabled YES<br/>(each bundle not enabled, in order; WARN log)"]
     WR --> LA
     LA -- yes --> O["open -g -j -b com.kapeli.dashdoc<br/>|| open -g -j -b com.kapeli.dash-setapp"]
     O -- "one exited 0" --> P["poll every 200ms, up to 15s: probe"]
@@ -314,11 +315,12 @@ flowchart TD
 - **Probe on every operation:** read the status file, then `GET /health` with a 2 s timeout. The Python server does both on every call; we skip the health request when the same port passed it less than 60 s ago (§6.2).
 - **Auto-setup is opt-in (v7.4, v7.5).** dash-cli touches Dash's preferences only with `-auto-setup`, never by default: changing another app's settings needs the user's consent. The Python server always wrote them (§8.4).
   - **Without `-auto-setup`** there is no `defaults` call at all, read or write, as in the Python server minus its write. An API that is off shows as a launch whose poll times out; that message (and the one for no launch) adds "or rerun with -auto-setup to let dash-cli turn it on".
-  - **With `-auto-setup`**, the bundles are `com.kapeli.dashdoc`, plus `com.kapeli.dash-setapp` only when Setapp Dash is installed (`Options.SetappApp` exists; `cmd` sets `/Applications/Setapp/Dash.app`, where Setapp installs its apps). They are read, and written only when none reads enabled. Python writes both IDs unconditionally; the installed check is the one deviation, so a Mac without Setapp Dash gets no `com.kapeli.dash-setapp` entry (the stray entry T4.3 b left; v7.4's "read always" let that stale `YES` hide an off pref in T4.3 b2).
+  - **With `-auto-setup`**, the bundles are `com.kapeli.dashdoc`, plus `com.kapeli.dash-setapp` only when Setapp Dash is installed: `os.Stat` succeeds for one of `Options.SetappApps`. `cmd` sets `/Applications/Setapp/Dash.app` and `~/Applications/Setapp/Dash.app`, the folders Setapp installs apps into for admin and standard accounts. Each bundle is read, then each one whose read is not enabled is written, in the same order. The decision is per bundle because `open` may launch either edition: an enabled pref in one bundle must not hide an off pref in the other (T4.3 b2 showed a stale `YES` doing that). The end state matches Python's: every bundle setup uses has the pref on.
+  - **Differences from Python**, which writes both IDs unconditionally after a launch: (1) no `defaults` call without `-auto-setup`; (2) `com.kapeli.dash-setapp` only when Setapp Dash is installed, so a Mac without it gets no stray entry (the one T4.3 b left); (3) each pref is read first and written only when not enabled, so an enabled Dash gets no write and no WARN log; (4) prefs are written before `open`, not after (below).
   - **Launch** keeps Python's fallback: `open -b com.kapeli.dashdoc`, then `com.kapeli.dash-setapp`. A failed `open` changes nothing.
   - **Logs:** the poll logs one step when it starts and one with its result, not one per probe.
 - **Poll only if an `open` exited 0.** If Dash isn't installed, or `-no-auto-launch` is set, the call fails at once, even when this cycle wrote prefs. In that case the message says the API was enabled in Dash's preferences and Dash must be started or restarted.
-- Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. With `-auto-setup` on a Mac without Dash this leaves one small preference entry per bundle ID; the latch keeps it from repeating.
+- Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. With `-auto-setup` on a Mac without Dash this leaves one small `com.kapeli.dashdoc` preference entry; the latch keeps it from repeating.
 - `defaults read`: a non-zero exit means disabled. Output `YES`, `1` or `true` (case-insensitive, trimmed) means enabled. Confirmed in M0: Dash's own toggle stores a boolean (`1` on, `0` off), and a missing key exits 1.
 - **The write takes effect live (Q5).** After `defaults write com.kapeli.dashdoc DHAPIServerEnabled YES`, a running Dash with the API off answered `/health` within 1 s. The "restart Dash" wording stays in the message for older Dash versions.
 - **`status.json` outlives Dash.** It keeps the last port while Dash is down, so the health check, not the file, tells whether Dash is up. In M0 the API port stayed the same across a relaunch.

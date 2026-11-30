@@ -240,7 +240,7 @@ func TestLoadPageDiscoveryFirst(t *testing.T) {
 					t.Errorf("page request %+v sent although discovery failed", r)
 				}
 			}
-			requireCalls(t, f.runner, withReads()...)
+			requireNoRunnerCalls(t, f.runner)
 		})
 	})
 }

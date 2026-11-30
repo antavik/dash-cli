@@ -27,8 +27,13 @@ type Options struct {
 	// StatusFile is Dash's status.json, read on every discovery probe.
 	StatusFile string
 	// AutoLaunch and AutoSetup allow discovery to start Dash and to enable
-	// its API.
+	// its API. Without AutoSetup, discovery runs no defaults command at all.
 	AutoLaunch, AutoSetup bool
+	// SetappApps are the paths where the Setapp Dash app may be. Setapp
+	// Dash counts as installed when os.Stat of any of them succeeds; nil
+	// (or only "" entries) means not installed. Only then does AutoSetup
+	// read or write com.kapeli.dash-setapp's pref.
+	SetappApps []string
 	// OpTimeout is the deadline of one operation, discovery included. Zero
 	// means 30s.
 	OpTimeout time.Duration

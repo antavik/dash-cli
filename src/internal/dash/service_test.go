@@ -375,9 +375,9 @@ func TestDiscoveryFailsWithLaunchAndSetupOff(t *testing.T) {
 						t.Errorf("request %+v sent, want only /health checks", r)
 					}
 				}
-				// The reads run in every cycle; with both opt-ins off,
-				// nothing else does.
-				requireCalls(t, f.runner, withReads()...)
+				// With both opt-ins off the cycle runs no command, not even
+				// a defaults read.
+				requireNoRunnerCalls(t, f.runner)
 			})
 		})
 	}

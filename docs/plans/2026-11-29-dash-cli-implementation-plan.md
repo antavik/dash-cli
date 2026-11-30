@@ -1,6 +1,6 @@
 # dash-cli — implementation plan
 
-Status: **Draft v2.2** (T4.4: auto-setup opt-in; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.4
+Status: **Draft v2.2** (T4.4: auto-setup opt-in; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.5
 
 This plan turns the design into tasks that the `test` and `make` agents can run one at a time. The design says *what* to build and *why*; this file says *in which order*, *in which files*, and *how each task is checked*. Unit, regression and integration test cases are part of each task.
 
@@ -155,6 +155,7 @@ type Options struct {
     BaseURL    string            // "" = discover
     StatusFile string
     AutoLaunch, AutoSetup bool
+    SetappApps []string          // Setapp Dash installed when os.Stat of any succeeds; nil = not installed
     OpTimeout  time.Duration
     Runner     Runner
     Transport  http.RoundTripper // nil → default
@@ -1131,13 +1132,13 @@ The user decided during T4.3 b that dash-cli must not change Dash's settings wit
 
 The user chose Python's Setapp logic, without its stray write, after T4.3 b2 showed a stale `com.kapeli.dash-setapp` `YES` (written by T4.3 b) hiding an off pref.
 
-**Files to modify:** `src/internal/dash/service.go` (`Options.SetappApp`), `src/internal/dash/resolver.go`, `src/cmd/service.go`, design-matching docs if wording changes (README troubleshooting, migration guide section on the API being off) · **Tests:** `src/internal/dash/resolver_test.go` and the other dash tests T4.4a touched, `src/cmd/service_test.go`
+**Files to modify:** `src/internal/dash/service.go` (`Options.SetappApps`), `src/internal/dash/resolver.go`, `src/cmd/service.go`, design-matching docs if wording changes (README troubleshooting, migration guide section on the API being off) · **Tests:** `src/internal/dash/resolver_test.go` and the other dash tests T4.4a touched, `src/cmd/service_test.go`
 
 **Acceptance criteria**
-- [ ] `Options.SetappApp string`: the path of the Setapp Dash app; Setapp Dash counts as installed when `os.Stat` of it succeeds. `""` means not installed. `cmd.newOptions` sets `/Applications/Setapp/Dash.app`.
+- [ ] `Options.SetappApps []string`: the paths where the Setapp Dash app may be; Setapp Dash counts as installed when `os.Stat` of any of them succeeds. `nil` (or only `""`) means not installed. `cmd.newOptions` sets `/Applications/Setapp/Dash.app` (admin accounts) and `$HOME/Applications/Setapp/Dash.app` (standard accounts; dropped when the home directory is unknown).
 - [ ] `AutoSetup` off: no `defaults` call of any kind in a discovery cycle. The fast-fail "API is off in Dash's settings" path (T4.4a) is removed.
 - [ ] `AutoSetup` off: the "launched but did not answer within 15s." message and the "-no-auto-launch is set: start Dash." message both end with " If Dash's API is off, enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on." The open-failed message is unchanged.
-- [ ] `AutoSetup` on: reads go to `com.kapeli.dashdoc`, then to `com.kapeli.dash-setapp` only when Setapp Dash is installed; stop at the first enabled. If none is enabled, writes go to the same bundles, in that order. With Setapp not installed, no `com.kapeli.dash-setapp` call of any kind. WARN log unchanged.
+- [ ] `AutoSetup` on: reads go to `com.kapeli.dashdoc`, then to `com.kapeli.dash-setapp` only when Setapp Dash is installed. Then writes go to each read bundle whose read is not enabled, in the same order (an enabled pref in one bundle does not skip the other's write). With Setapp not installed, no `com.kapeli.dash-setapp` call of any kind. WARN log when any write succeeded, unchanged otherwise.
 - [ ] Launch unchanged: `open` dashdoc, then setapp.
 - [ ] The poll logs one Debug step `poll_start` and one `poll` with the result; the probes inside the poll log nothing (the probes outside it still log as before).
 - [ ] Runner `*dashapi.Error` and ctx rules unchanged.
@@ -1182,5 +1183,5 @@ Verdict was NEEDS WORK. All findings applied:
 
 ### v2.1 → v2.2 (T4.3 b, user decision)
 
-- T4.4c (v7.5): the user chose Python's Setapp logic without stray writes. No `defaults` call without `-auto-setup`; with it, Setapp only when installed.
+- T4.4c (v7.5): the user chose Python's Setapp logic without stray writes. No `defaults` call without `-auto-setup`; with it, Setapp only when installed (in `/Applications/Setapp` or `~/Applications/Setapp`), and the write decided per bundle so an enabled pref in one edition cannot hide an off pref in the other. C5 gains `Options.SetappApps`.
 - The user decided dash-cli must not change Dash's settings without consent: auto-setup became opt-in (`-auto-setup`; design v7.4 §6.1). Added T4.4a/b; T4.2 and T4.3 rows b, b2, c updated; C8 renamed the field. The write now goes only to bundles whose key exists, which removes the stray `com.kapeli.dash-setapp` entry T4.3 b left.

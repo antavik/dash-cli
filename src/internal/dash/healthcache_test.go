@@ -211,7 +211,7 @@ func TestHealthCacheFilledByPoll(t *testing.T) {
 		if got := since(f, mark); !slices.Equal(got, want) {
 			t.Errorf("call after the poll sent %+v, want %+v (no /health)", got, want)
 		}
-		requireCalls(t, f.runner, withReads(openDashdoc)...)
+		requireCalls(t, f.runner, openDashdoc)
 	})
 }
 
@@ -315,9 +315,9 @@ func TestHealthFailureClearsEntry(t *testing.T) {
 		if got := since(f, mark); !slices.Equal(got, want) {
 			t.Errorf("call back on the cached port sent %+v, want %+v", got, want)
 		}
-		// The failed call's cycle read the prefs (AutoSetup off: no write);
-		// the call back on the cached port ran nothing.
-		requireCalls(t, f.runner, withReads()...)
+		// AutoSetup and AutoLaunch are off: neither call ran a command, not
+		// even a defaults read.
+		requireNoRunnerCalls(t, f.runner)
 	})
 }
 
@@ -353,7 +353,7 @@ func TestStaleSkipRerun(t *testing.T) {
 				if *runs != 2 {
 					t.Errorf("fn ran %d times, want 2 (the stale skip, then the re-run)", *runs)
 				}
-				requireCalls(t, f.runner, withReads(openDashdoc)...)
+				requireCalls(t, f.runner, openDashdoc)
 				// The first attempt's request was refused, so it is not
 				// recorded; the re-run checked health before its request.
 				want := []dashapitest.Request{req("/health", tt.relaunchOn), req("/docsets/list", tt.relaunchOn)}

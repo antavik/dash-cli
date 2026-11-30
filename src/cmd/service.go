@@ -60,6 +60,7 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 		StatusFile: statusFile,
 		AutoLaunch: !cfg.NoAutoLaunch,
 		AutoSetup:  cfg.AutoSetup,
+		SetappApps: setappApps(),
 		OpTimeout:  cfg.Timeout,
 		Runner:     dash.UnsupportedRunner{},
 		Logger:     NewLogger(cfg, stdio.Err),
@@ -68,6 +69,18 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 		opts.Runner = dash.ExecRunner{Open: "/usr/bin/open", Defaults: "/usr/bin/defaults"}
 	}
 	return opts, f, nil
+}
+
+// setappApps returns where Setapp installs Dash: /Applications/Setapp for
+// admin accounts, ~/Applications/Setapp for standard ones (Setapp's docs).
+// With -auto-setup, discovery touches the com.kapeli.dash-setapp pref only
+// when one of them exists. An unknown home directory drops the second.
+func setappApps() []string {
+	apps := []string{"/Applications/Setapp/Dash.app"}
+	if home, err := os.UserHomeDir(); err == nil {
+		apps = append(apps, filepath.Join(home, "Applications", "Setapp", "Dash.app"))
+	}
+	return apps
 }
 
 // DefaultStatusFile returns the path of Dash's status.json, where Dash
