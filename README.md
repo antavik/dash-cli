@@ -40,7 +40,7 @@ This builds `./dash-cli`. Don't use `go install`: the main package lives in `src
 
 ## Set up your agents
 
-`dash-cli install` adds the MCP server and the agent skill to the coding agents it finds on your `PATH`. It supports Claude Code (`claude`) and opencode (`opencode`, v2 for the MCP server).
+`dash-cli install` adds the MCP server and the agent skill to the agents it finds. It supports Claude Code (`claude` on your `PATH`), Claude Desktop (found by its settings folder) and opencode (`opencode` on your `PATH`, v2 for the MCP server).
 
 ```sh
 dash-cli install      # list the agents it found, ask which ones to set up
@@ -52,15 +52,19 @@ Each agent you pick gets:
 - **The MCP server `dash-api`**, registered through the agent's own CLI and pointing at the absolute path of the `dash-cli` you ran:
   - Claude Code: `claude mcp add-json -s user dash-api …`, which makes it available in every project.
   - opencode: `opencode mcp add dash-api --global -- …`.
+  - Claude Desktop, which has no CLI: dash-cli adds `mcpServers.dash-api` to `claude_desktop_config.json` (`~/Library/Application Support/Claude/` on macOS, `~/.config/Claude/` on Linux). It keeps the settings the app stores in the same file, and stops if the file isn't valid JSON or the app changes it in the meantime.
 
   Any existing `dash-api` entry is replaced, along with its settings (for example, a `-format markdown` argument).
 - **The skill `dash-docs`**, written to:
   - Claude Code: `~/.claude/skills/dash-docs/SKILL.md` (or `$CLAUDE_CONFIG_DIR/skills/…`).
   - opencode: `~/.config/opencode/skills/dash-docs/SKILL.md` (or `$XDG_CONFIG_HOME/opencode/skills/…`).
+  - Claude Desktop: not installed. Its chat only loads skills from your claude.ai account. To add it, run `dash-cli skill > SKILL.md`, put the file in a folder named `dash-docs`, zip the folder, and upload the zip in Claude Desktop under Customize > Skills. Desktop's Code tab already reads `~/.claude/skills/`, which the Claude Code setup covers.
 
 Notes:
 
 - Restart running agent sessions afterwards.
+- Quit Claude Desktop before you run `install` or `uninstall`, and open it again afterwards. The app rewrites its config file from memory, so a change made while it runs can be lost. If `dash-api` is gone after a relaunch, quit the app and run the command again.
+- Claude Desktop starts `dash-cli mcp` without your shell's environment, so a `DASH_API_URL` set in your shell isn't seen there.
 - Run `dash-cli install` again after you upgrade dash-cli, so the installed skill matches the new binary.
 - opencode v1 gets only the skill, because its MCP setup is interactive.
 - A Claude Code server named `dash-api` at local or project scope takes precedence over the user-scope one that `install` adds.
@@ -72,9 +76,10 @@ To take it all back out, run `dash-cli uninstall` (`-y` skips the question). For
 - removes the `dash-api` MCP server:
   - Claude Code: runs `claude mcp remove -s user dash-api`. It skips this only when `.claude.json` (in `$CLAUDE_CONFIG_DIR` or your home folder) shows no such entry. dash-cli only reads that file and never writes it.
   - opencode: deletes `mcp.servers.dash-api` from `opencode.json` and `opencode.jsonc`. The rest of the file keeps its comments and formatting, except a comment written directly above the entry, which goes with it. A file you made read-only is left alone.
-- deletes the `dash-docs` skill's `SKILL.md`, and the folder if nothing else is in it.
+  - Claude Desktop: deletes `mcpServers.dash-api` from `claude_desktop_config.json`, with the same safety checks as `install`.
+- deletes the `dash-docs` skill's `SKILL.md`, and the folder if nothing else is in it. A skill uploaded to Claude Desktop has to be removed there, under Customize > Skills.
 
-Like `install`, `uninstall` only finds agents that are on `PATH`.
+Like `install`, `uninstall` only finds agents that it can detect: Claude Code and opencode on `PATH`, and Claude Desktop by its settings folder.
 
 To set things up by hand instead, follow the next two sections.
 
@@ -132,7 +137,7 @@ dash-cli [flags] <command>
 | `search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]` | Search docsets and snippets |
 | `page <load_url> [-offset n]` | Load a documentation page as Markdown content |
 | `fts <identifier>` | Enable full-text search for a docset |
-| `install [-y]` | Add the MCP server and skill to local agents (Claude Code, opencode) |
+| `install [-y]` | Add the MCP server and skill to local agents (Claude Code, Claude Desktop, opencode) |
 | `uninstall [-y]` | Remove the MCP server and skill from local agents |
 | `skill` | Print the agent skill (SKILL.md) |
 | `mcp` | Run the MCP server on stdio |

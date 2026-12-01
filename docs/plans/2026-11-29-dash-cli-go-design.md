@@ -772,7 +772,7 @@ Clients without a shell use MCP.
 - Install by hand with `mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`.
 
 **`dash-cli install`** (Linear A-100; code in `src/internal/install`, command in `src/cmd/install`):
-- Looks for `claude` and `opencode` on `PATH` only. Any opencode older than v2, or of unknown version, gets the skill only: v1's MCP config shape differs and its `mcp add` is interactive.
+- Looks for `claude` and `opencode` on `PATH`, and for Claude Desktop's settings folder. Any opencode older than v2, or of unknown version, gets the skill only: v1's MCP config shape differs and its `mcp add` is interactive.
 - Lists the agents it found, then asks `[Y/n or numbers]` (`-y` skips the question). It reads the answer in a goroutine, so Ctrl-C at the prompt installs nothing. During install, Ctrl-C stops before the next agent. Either way the exit code is 130.
 - MCP server `dash-api`, added through each agent's own CLI, never by editing its config file:
   - Claude Code: `claude mcp remove -s user dash-api` (its error is ignored), then `claude mcp add-json -s user dash-api '{"type":"stdio","command":<dash-cli>,"args":["mcp"]}'`.
@@ -781,6 +781,11 @@ Clients without a shell use MCP.
 - The registered `<dash-cli>` path is the `PATH` entry when it is the same file as `os.Executable()` (a stable Homebrew symlink), and otherwise `os.Executable()`. Temporary paths (`$TMPDIR`, `/tmp`, `go-build`) are refused.
 - The skill is written to `$CLAUDE_CONFIG_DIR|~/.claude/skills/dash-docs/SKILL.md` and `$XDG_CONFIG_HOME|~/.config/opencode/skills/dash-docs/SKILL.md`. opencode also reads `~/.claude/skills`.
 - Each agent's two steps run independently. If any step fails, the command exits 1.
+- **Claude Desktop** has no CLI. It is detected by its settings folder: `~/Library/Application Support/Claude` on macOS, `$XDG_CONFIG_HOME|~/.config/Claude` on Linux, and on no other OS (`Env.GOOS`). `Agent.Path` is its `claude_desktop_config.json`.
+  - It gets the MCP server only. The user chose this: Desktop chat loads skills only from the claude.ai account, so the skill step prints an upload hint (`Agent.NoSkill`).
+  - `install` and `uninstall` edit only `mcpServers.dash-api`, through hujson, so the app's own keys (`globalShortcut`, `preferences`, …) and their layout are kept.
+  - Strict checks before writing: the file must be valid JSON, an object, with at most one `mcpServers`, and that an object. A missing file is created with O_EXCL and mode 0600. Writes go through `replaceFile`, and the file is re-read first; if the app changed it meanwhile, the command fails.
+  - The app rewrites the file from memory, so the list tells the user to quit Claude Desktop first (`Agent.Note`).
 - **`dash-cli uninstall`** reverses `install`. It is registered from the same package, `src/cmd/install`, so both commands share the prompt and the loop that runs over the agents. It never needs the dash-cli path.
   - Claude Code: `claude mcp remove -s user dash-api`. It is skipped when `.claude.json` (only read, never written) parses and has no `dash-api` entry. `claude mcp get`/`list` are not used, because they health-check the servers, which would start `dash-cli mcp`.
   - opencode has no `mcp remove`. dash-cli removes `/mcp/servers/dash-api` from both `opencode.json` and `opencode.jsonc` itself, using `github.com/tailscale/hujson` so comments are kept. It writes through a temp file and a rename onto the symlink-resolved target, keeping the file's mode. Each file is handled on its own, so the result can be a partial success.

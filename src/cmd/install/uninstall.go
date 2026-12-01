@@ -53,7 +53,7 @@ func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) erro
 
 	found, missing := detect(ctx, env)
 	if len(found) == 0 {
-		return errors.New("no supported agents found (looked for claude and opencode on PATH)")
+		return errors.New("no supported agents found (looked for Claude Code, Claude Desktop and opencode)")
 	}
 	// NoMCP limits what install can add; removal edits opencode's config
 	// whatever its version, so the note would only mislead.
@@ -61,7 +61,7 @@ func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) erro
 		found[i].NoMCP = ""
 	}
 	list(stdio.Out, found, missing)
-	fmt.Fprintf(stdio.Out, "\nEach selected agent loses the MCP server %q and the skill %q.\n",
+	fmt.Fprintf(stdio.Out, "\nEach selected agent loses the MCP server %q and the skill %q where it has one.\n",
 		inst.ServerName, inst.SkillName)
 
 	selected := all(len(found))
@@ -94,6 +94,8 @@ func removeLine(r inst.UninstallResult) string {
 	}
 	var skill string
 	switch {
+	case r.Agent.NoSkill != "":
+		skill = "skill skipped (remove it in Claude Desktop under Customize > Skills)"
 	case r.SkillErr != nil:
 		skill = "skill failed: " + r.SkillErr.Error()
 	case r.SkillRemoved:

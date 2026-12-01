@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -150,20 +151,27 @@ func TestDetectReturnsBothAgentsInOrder(t *testing.T) {
 
 			got := Detect(context.Background(), env)
 
-			if len(got) != 2 {
-				t.Fatalf("Detect returned %d agents, want 2: %+v", len(got), got)
+			if len(got) != 3 {
+				t.Fatalf("Detect returned %d agents, want 3: %+v", len(got), got)
 			}
 			if got[0].ID != "claude" || got[0].Name != "Claude Code" {
 				t.Errorf("agent[0] = %q/%q, want claude/Claude Code", got[0].ID, got[0].Name)
 			}
-			if got[1].ID != "opencode" || got[1].Name != "opencode" {
-				t.Errorf("agent[1] = %q/%q, want opencode/opencode", got[1].ID, got[1].Name)
+			if got[1].ID != "claude-desktop" || got[1].Name != "Claude Desktop" {
+				t.Errorf("agent[1] = %q/%q, want claude-desktop/Claude Desktop", got[1].ID, got[1].Name)
+			}
+			if got[2].ID != "opencode" || got[2].Name != "opencode" {
+				t.Errorf("agent[2] = %q/%q, want opencode/opencode", got[2].ID, got[2].Name)
 			}
 			if got[0].Path != tt.wantClaude {
 				t.Errorf("claude Path = %q, want %q", got[0].Path, tt.wantClaude)
 			}
-			if got[1].Path != tt.wantOpencode {
-				t.Errorf("opencode Path = %q, want %q", got[1].Path, tt.wantOpencode)
+			// GOOS is unset in newEnv, so Claude Desktop is never found.
+			if got[1].Path != "" {
+				t.Errorf("Claude Desktop Path = %q, want \"\" with GOOS unset", got[1].Path)
+			}
+			if got[2].Path != tt.wantOpencode {
+				t.Errorf("opencode Path = %q, want %q", got[2].Path, tt.wantOpencode)
 			}
 			if got[0].NoMCP != "" {
 				t.Errorf("claude NoMCP = %q, want empty", got[0].NoMCP)
@@ -200,10 +208,10 @@ func TestDetectOpencodeVersion(t *testing.T) {
 			env := newEnv(t, nil, map[string]string{"claude": claudePath, "opencode": opencodePath}, run)
 
 			got := Detect(context.Background(), env)
-			if len(got) != 2 {
-				t.Fatalf("Detect returned %d agents, want 2", len(got))
+			if len(got) != 3 {
+				t.Fatalf("Detect returned %d agents, want 3", len(got))
 			}
-			oc := got[1]
+			oc := got[2]
 
 			if tt.wantNoMCP {
 				if !strings.Contains(oc.NoMCP, tt.wantContain) {
@@ -839,6 +847,9 @@ func TestOSEnv(t *testing.T) {
 	}
 	if env.Run == nil {
 		t.Error("Run = nil, want the exec runner")
+	}
+	if env.GOOS != runtime.GOOS {
+		t.Errorf("GOOS = %q, want runtime.GOOS %q", env.GOOS, runtime.GOOS)
 	}
 }
 

@@ -19,7 +19,7 @@ import (
 const opencodeServerPtr = "/mcp/servers/" + ServerName
 
 // maxDuplicates bounds how many same-named dash-api entries are removed from
-// one opencode config (JSONC allows duplicate keys).
+// one config file (JSONC, and the JSON hujson parses, allow duplicate keys).
 const maxDuplicates = 10
 
 // UninstallResult is the outcome of uninstalling from one agent. A step with
@@ -39,15 +39,16 @@ func (r UninstallResult) Failed() bool {
 	return r.MCPErr != nil || r.SkillErr != nil
 }
 
-// Uninstall removes the dash-api MCP server and then the dash-docs skill from
-// a found agent. The steps are independent: an MCP failure still removes the
-// skill. An agent that was not found fails both steps without running,
+// Uninstall removes the dash-api MCP server and then the dash-docs skill
+// (unless a.NoSkill is set: nothing is removed) from a found agent. The steps
+// are independent: an MCP failure still removes the skill. An agent that was not found fails both steps without running,
 // reading or removing anything. A step whose context is already done fails
 // with an error wrapping ctx.Err() and does nothing.
 //
 // Claude Code's server is removed with "claude mcp remove -s user"; opencode
 // has no remove command, so its global config files are edited in place,
-// keeping comments and everything else. a.NoMCP is ignored.
+// keeping comments and everything else; Claude Desktop's config file (a.Path)
+// is edited the same way. a.NoMCP is ignored.
 func Uninstall(ctx context.Context, env Env, a Agent) UninstallResult {
 	res := UninstallResult{Agent: a}
 	if a.Path == "" {
@@ -60,6 +61,9 @@ func Uninstall(ctx context.Context, env Env, a Agent) UninstallResult {
 		res.MCPErr = fmt.Errorf("MCP server not removed: %w", err)
 	} else {
 		res.MCPRemoved, res.MCPErr = removeServer(ctx, env, a)
+	}
+	if a.NoSkill != "" {
+		return res
 	}
 
 	path, err := skillPath(env, a)
@@ -82,6 +86,8 @@ func removeServer(ctx context.Context, env Env, a Agent) (bool, error) {
 	switch a.ID {
 	case claudeID:
 		return removeClaudeServer(ctx, env, a.Path)
+	case desktopID:
+		return removeJSONEntry(a.Path, desktopServerPtr, desktopHandKey, true)
 	case opencodeID:
 		return removeOpencodeServers(env)
 	default:
@@ -156,7 +162,7 @@ func removeOpencodeServers(env Env) (bool, error) {
 	var removed bool
 	var errs []error
 	for _, name := range []string{"opencode.json", "opencode.jsonc"} {
-		ok, err := removeOpencodeServer(filepath.Join(dir, name))
+		ok, err := removeJSONEntry(filepath.Join(dir, name), opencodeServerPtr, "mcp.servers."+ServerName, false)
 		removed = removed || ok
 		if err != nil {
 			errs = append(errs, err)
@@ -165,11 +171,17 @@ func removeOpencodeServers(env Env) (bool, error) {
 	return removed, errors.Join(errs...)
 }
 
-// removeOpencodeServer removes every mcp.servers["dash-api"] entry from the
-// JSONC file at path and reports whether it did. A missing, empty or
-// entry-less file is left untouched, as is a file that fails to parse.
-func removeOpencodeServer(path string) (bool, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // G304: path is opencode's global config file, from $XDG_CONFIG_HOME or the home directory
+// removeJSONEntry removes every member at JSON pointer ptr (bounded by
+// maxDuplicates) from the JSONC file at path and reports whether it did. A
+// missing, empty or entry-less file is left untouched, as is a file that
+// fails to parse. A failed write names handKey, the dotted key to remove by
+// hand.
+//
+// strict applies Claude Desktop's rules: the file must be plain JSON passing
+// checkDesktopConfig, the result must be valid JSON, and the file is only
+// replaced when it still holds the bytes that were read.
+func removeJSONEntry(path, ptr, handKey string, strict bool) (bool, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: path is an agent's config file, from its config directory
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -179,14 +191,22 @@ func removeOpencodeServer(path string) (bool, error) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return false, nil
 	}
+	if strict {
+		if err := checkDesktopConfig(b); err != nil {
+			return false, fmt.Errorf("%s: %w", path, err)
+		}
+	}
 
-	v, err := hujson.Parse(b)
+	v, err := hujson.Parse(bytes.Clone(b))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	patch := fmt.Appendf(nil, `[{"op":"remove","path":%q}]`, opencodeServerPtr)
+	patch, err := json.Marshal([]patchOp{{Op: "remove", Path: ptr}})
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
 	n := 0
-	for ; n < maxDuplicates && v.Find(opencodeServerPtr) != nil; n++ {
+	for ; n < maxDuplicates && v.Find(ptr) != nil; n++ {
 		if err := v.Patch(patch); err != nil {
 			return false, fmt.Errorf("%s: %w", path, err)
 		}
@@ -195,8 +215,17 @@ func removeOpencodeServer(path string) (bool, error) {
 		return false, nil
 	}
 
-	if err := replaceFile(path, v.Pack()); err != nil {
-		return false, fmt.Errorf("%s: %w; remove %q by hand", path, err, "mcp.servers."+ServerName)
+	out := v.Pack()
+	if strict {
+		if !json.Valid(out) {
+			return false, fmt.Errorf("%s: edit produced invalid JSON; remove %q by hand", path, handKey)
+		}
+		if err := unchangedSince(path, b); err != nil {
+			return false, err
+		}
+	}
+	if err := replaceFile(path, out); err != nil {
+		return false, fmt.Errorf("%s: %w; remove %q by hand", path, err, handKey)
 	}
 	return true, nil
 }

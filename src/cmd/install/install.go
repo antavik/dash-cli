@@ -80,10 +80,10 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 
 	found, missing := detect(ctx, env)
 	if len(found) == 0 {
-		return errors.New("no supported agents found (looked for claude and opencode on PATH)")
+		return errors.New("no supported agents found (looked for Claude Code, Claude Desktop and opencode)")
 	}
 	list(stdio.Out, found, missing)
-	fmt.Fprintf(stdio.Out, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q.\n",
+	fmt.Fprintf(stdio.Out, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q where it supports one.\n",
 		inst.ServerName, env.Exe, inst.ServerName, inst.SkillName)
 
 	selected := all(len(found))
@@ -132,15 +132,21 @@ func list(w io.Writer, found []inst.Agent, missing []string) {
 	fmt.Fprintln(w, "Found agents:")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for i, a := range found {
+		var notes []string
+		for _, n := range []string{a.NoMCP, a.Note, a.NoSkill} {
+			if n != "" {
+				notes = append(notes, n)
+			}
+		}
 		note := ""
-		if a.NoMCP != "" {
-			note = "  (" + a.NoMCP + ")"
+		if len(notes) > 0 {
+			note = "  (" + strings.Join(notes, "; ") + ")"
 		}
 		fmt.Fprintf(tw, "  %d. %s\t%s%s\n", i+1, a.Name, a.Path, note)
 	}
 	_ = tw.Flush()
 	if len(missing) > 0 {
-		fmt.Fprintf(w, "Not found on PATH: %s\n", strings.Join(missing, ", "))
+		fmt.Fprintf(w, "Not found: %s\n", strings.Join(missing, ", "))
 	}
 }
 
@@ -247,13 +253,19 @@ func all(n int) []bool {
 	return selected
 }
 
+// footer follows the result lines whenever at least one agent changed fully.
+const footer = "Restart running agent sessions, and open Claude Desktop again if you quit it, to load the changes."
+
 // applySelected runs do on each selected agent in order, printing the result
 // line it returns, and fails if do reported a failure for any agent. verb
-// names the command in the error, e.g. "install failed for 1 agent(s)".
+// names the command in the error, e.g. "install failed for 1 agent(s)". The
+// footer is printed whenever at least one agent succeeded, even when another
+// failed.
+
 func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selected []bool, verb string,
 	do func(inst.Agent) (line string, failed bool),
 ) error {
-	failed := 0
+	failed, ok := 0, 0
 	for i, a := range found {
 		if !selected[i] {
 			continue
@@ -265,6 +277,8 @@ func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selecte
 		fmt.Fprintln(w, line)
 		if bad {
 			failed++
+		} else {
+			ok++
 		}
 	}
 	// A cancel during the last agent shows only in its failed steps; report
@@ -272,10 +286,12 @@ func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selecte
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%s failed for %d agent(s): %w", verb, failed, err)
 	}
+	if ok > 0 {
+		fmt.Fprintln(w, footer)
+	}
 	if failed > 0 {
 		return fmt.Errorf("%s failed for %d agent(s)", verb, failed)
 	}
-	fmt.Fprintln(w, "Restart running agent sessions to load the changes.")
 	return nil
 }
 
@@ -292,7 +308,10 @@ func resultLine(r inst.Result) string {
 		mcp = fmt.Sprintf("MCP server %q added", inst.ServerName)
 	}
 	skill := "skill written to " + r.SkillPath
-	if r.SkillErr != nil {
+	switch {
+	case r.Agent.NoSkill != "":
+		skill = "skill skipped (upload it in Claude Desktop under Customize > Skills)"
+	case r.SkillErr != nil:
 		skill = "skill failed: " + r.SkillErr.Error()
 	}
 	return r.Agent.Name + ": " + mcp + "; " + skill

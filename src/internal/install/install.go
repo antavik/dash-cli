@@ -1,7 +1,8 @@
 // Package install registers dash-cli with the coding agents found on the
-// machine: it adds the "dash-api" MCP server through each agent's own CLI and
-// writes the dash-docs skill into the agent's user-level skills directory.
-// Uninstall takes both back out.
+// machine: it adds the "dash-api" MCP server through each agent's own CLI (or,
+// for Claude Desktop, which has none, by editing its config file) and writes
+// the dash-docs skill into the agent's user-level skills directory where the
+// agent has one. Uninstall takes both back out.
 //
 // Everything that touches the world outside the process (home directory,
 // environment, PATH lookups and running commands) goes through Env, so tests
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ const (
 // Agent IDs, as reported in Agent.ID.
 const (
 	claudeID   = "claude"
+	desktopID  = "claude-desktop"
 	opencodeID = "opencode"
 )
 
@@ -51,11 +54,14 @@ type Env struct {
 	// Exe is the dash-cli path registered as the MCP command. OSEnv leaves it
 	// empty; the caller sets it from ExePath.
 	Exe string
+	// GOOS is the operating system, as runtime.GOOS. It decides where Claude
+	// Desktop keeps its config; an unknown or empty GOOS finds no Claude Desktop.
+	GOOS string
 }
 
 // OSEnv returns the real Env, without Exe: the user's home directory,
-// os.Getenv, exec.LookPath and a runner that runs commands from the home
-// directory.
+// os.Getenv, exec.LookPath, a runner that runs commands from the home
+// directory and runtime.GOOS.
 func OSEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -66,6 +72,7 @@ func OSEnv() (Env, error) {
 		Getenv:   os.Getenv,
 		LookPath: exec.LookPath,
 		Run:      execRun(home),
+		GOOS:     runtime.GOOS,
 	}, nil
 }
 
@@ -169,26 +176,32 @@ func isUnder(p, dir string) bool {
 
 // Agent is a supported coding agent and whether it is installed.
 type Agent struct {
-	ID    string // "claude" | "opencode"
-	Name  string // "Claude Code" | "opencode"
-	Path  string // binary path from LookPath; "" when not found
-	NoMCP string // non-empty reason when the MCP server can't be installed
+	ID   string // "claude" | "claude-desktop" | "opencode"
+	Name string // "Claude Code" | "Claude Desktop" | "opencode"
+	// Path is the binary path from LookPath or, for Claude Desktop, its config
+	// file; "" when not found.
+	Path    string
+	NoMCP   string // non-empty reason when the MCP server can't be installed
+	NoSkill string // non-empty reason when the skill is not installed on disk
+	Note    string // non-empty advice to show before installing or uninstalling
 }
 
 // versionRE finds the first x.y.z version, with or without a "v" prefix.
 var versionRE = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)`)
 
-// Detect returns exactly two agents, claude then opencode, whether found on
-// PATH or not. For a found opencode it runs "opencode --version": the MCP
-// server needs opencode v2 or later, so an older or unknown version sets
-// NoMCP. Detect never runs claude, and Claude Code never has NoMCP.
+// Detect returns exactly three agents, claude, claude-desktop then opencode,
+// whether found or not. Claude Code and opencode are looked up on PATH,
+// Claude Desktop by its config directory (see detectDesktop). For a found
+// opencode it runs "opencode --version": the MCP server needs opencode v2 or
+// later, so an older or unknown version sets NoMCP. Detect never runs claude
+// and runs nothing for Claude Desktop; neither ever has NoMCP.
 func Detect(ctx context.Context, env Env) []Agent {
 	claude := Agent{ID: claudeID, Name: "Claude Code", Path: lookPath(env, "claude")}
 	opencode := Agent{ID: opencodeID, Name: "opencode", Path: lookPath(env, "opencode")}
 	if opencode.Path != "" {
 		opencode.NoMCP = opencodeNoMCP(ctx, env, opencode.Path)
 	}
-	return []Agent{claude, opencode}
+	return []Agent{claude, detectDesktop(env), opencode}
 }
 
 // lookPath returns the path of name on PATH, or "" when it is not found.
@@ -236,8 +249,8 @@ func (r Result) Failed() bool {
 }
 
 // Install adds the MCP server (unless a.NoMCP is set) and then writes the
-// skill for a found agent. The steps are independent: an MCP failure still
-// writes the skill. An agent that was not found fails both steps without
+// skill (unless a.NoSkill is set) for a found agent. The steps are
+// independent: an MCP failure still writes the skill. An agent that was not found fails both steps without
 // running or writing anything. A step whose context is already done fails
 // with an error wrapping ctx.Err() and does nothing.
 func Install(ctx context.Context, env Env, a Agent) Result {
@@ -254,6 +267,9 @@ func Install(ctx context.Context, env Env, a Agent) Result {
 		} else {
 			res.MCPErr = addServer(ctx, env, a)
 		}
+	}
+	if a.NoSkill != "" {
+		return res
 	}
 
 	path, err := skillPath(env, a)
@@ -278,6 +294,8 @@ func addServer(ctx context.Context, env Env, a Agent) error {
 	switch a.ID {
 	case claudeID:
 		return addClaudeServer(ctx, env, a.Path)
+	case desktopID:
+		return addDesktopServer(a.Path, env.Exe)
 	case opencodeID:
 		_, err := env.Run(ctx, a.Path, "mcp", "add", ServerName, "--global", "--", env.Exe, "mcp")
 		return err
@@ -358,11 +376,16 @@ func claudeConfigDir(env Env) (string, error) {
 // $XDG_CONFIG_HOME/opencode when $XDG_CONFIG_HOME is absolute, else
 // ~/.config/opencode.
 func opencodeConfigDir(env Env) string {
+	return filepath.Join(xdgConfigHome(env), "opencode")
+}
+
+// xdgConfigHome returns $XDG_CONFIG_HOME when it is absolute, else ~/.config.
+func xdgConfigHome(env Env) string {
 	base := env.Getenv("XDG_CONFIG_HOME")
 	if base == "" || !filepath.IsAbs(base) {
 		base = filepath.Join(env.Home, ".config")
 	}
-	return filepath.Join(base, "opencode")
+	return base
 }
 
 // writeSkill writes the embedded skill to path, creating its directory and

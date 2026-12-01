@@ -21,8 +21,9 @@ import (
 // uninstallQuestion is the prompt uninstall prints before removing anything.
 const uninstallQuestion = "Remove from all found agents? [Y/n or numbers, e.g. 1,2]: "
 
-// restartFooter is printed when every selected agent was handled.
-const restartFooter = "Restart running agent sessions to load the changes."
+// restartFooter is printed by install and uninstall when at least one
+// selected agent succeeded.
+const restartFooter = "Restart running agent sessions, and open Claude Desktop again if you quit it, to load the changes."
 
 // claudeWithServer is a .claude.json holding a user-scope dash-api server.
 const claudeWithServer = `{"mcpServers":{"dash-api":{"type":"stdio","command":"/opt/homebrew/bin/dash-cli","args":["mcp"]},"other":{"command":"x"}}}`
@@ -242,7 +243,7 @@ func TestUninstallYesRemovesFromAll(t *testing.T) {
 		"/fake/bin/claude",
 		"2. opencode",
 		"/fake/bin/opencode",
-		`Each selected agent loses the MCP server "dash-api" and the skill "dash-docs".`,
+		`Each selected agent loses the MCP server "dash-api" and the skill "dash-docs" where it has one.`,
 		`Claude Code: MCP server "dash-api" removed; skill removed from ` + f.claudeSkill(),
 		`opencode: MCP server "dash-api" removed; skill removed from ` + f.opencodeSkill(),
 		restartFooter,
@@ -357,6 +358,8 @@ func TestUninstallResultLines(t *testing.T) {
 		// wantLines are substrings of stdout, in order of the agents.
 		wantLines []string
 		wantFail  bool
+		// wantFooter: another selected agent succeeded despite the failure.
+		wantFooter bool
 	}{
 		{
 			name:  "removed",
@@ -394,7 +397,8 @@ func TestUninstallResultLines(t *testing.T) {
 				`Claude Code: MCP server failed: boom; skill removed from `,
 				`opencode: MCP server "dash-api" removed; skill removed from `,
 			},
-			wantFail: true,
+			wantFail:   true,
+			wantFooter: true,
 		},
 		{
 			name:  "skill failed",
@@ -457,8 +461,8 @@ func TestUninstallResultLines(t *testing.T) {
 			if msg := err.Error(); !strings.Contains(msg, "uninstall failed") || !strings.Contains(msg, "1 agent") {
 				t.Errorf("uninstall error = %q, want it to say uninstall failed for 1 agent", msg)
 			}
-			if strings.Contains(out, restartFooter) {
-				t.Errorf("stdout has %q after a failure\nstdout:\n%s", restartFooter, out)
+			if got := strings.Contains(out, restartFooter); got != tt.wantFooter {
+				t.Errorf("stdout has %q = %v, want %v\nstdout:\n%s", restartFooter, got, tt.wantFooter, out)
 			}
 		})
 	}
@@ -489,12 +493,68 @@ func TestUninstallNoMCPNote(t *testing.T) {
 	}
 }
 
+// TestUninstallClaudeDesktop checks -y with Claude Desktop found lists it
+// with its notes, removes dash-api from its config file while keeping the
+// rest, leaves the skill alone and prints the restart footer.
+func TestUninstallClaudeDesktop(t *testing.T) {
+	const before = `{"globalShortcut":"","mcpServers":{"dash-api":{"command":"/opt/homebrew/bin/dash-cli","args":["mcp"]},"other":{"command":"x"}}}`
+	f := newFake(t)
+	f.addDesktop(t)
+	writeFile(t, f.desktopJSON(), before)
+	// A Claude Code skill on disk is not Claude Desktop's: it must stay.
+	writeFile(t, f.claudeSkill(), "skill")
+	useUninstall(t, f)
+
+	out, err := runUninstall(t, []string{"-y"}, validConfig(), failReader{t})
+	if err != nil {
+		t.Fatalf("uninstall -y error = %v, want nil\nstdout:\n%s", err, out)
+	}
+
+	line := listLine(t, out, "1. Claude Desktop")
+	if want := "  (quit Claude Desktop before continuing; skills come from your claude.ai account)"; !strings.HasSuffix(line, want) {
+		t.Errorf("Claude Desktop list line = %q, want it to end with %q", line, want)
+	}
+	for _, s := range []string{
+		"Not found: Claude Code, opencode\n",
+		`Claude Desktop: MCP server "dash-api" removed; skill skipped (remove it in Claude Desktop under Customize > Skills)` + "\n",
+		restartFooter + "\n",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("stdout lacks %q\nstdout:\n%s", s, out)
+		}
+	}
+
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(readFile(t, f.desktopJSON())), &cfg); err != nil {
+		t.Fatalf("Claude Desktop config no longer parses: %v", err)
+	}
+	var servers map[string]json.RawMessage
+	if err := json.Unmarshal(cfg["mcpServers"], &servers); err != nil {
+		t.Fatalf("Claude Desktop mcpServers = %s: %v", cfg["mcpServers"], err)
+	}
+	if _, ok := servers["dash-api"]; ok {
+		t.Errorf("Claude Desktop mcpServers still holds dash-api: %s", cfg["mcpServers"])
+	}
+	if _, ok := servers["other"]; !ok {
+		t.Errorf("Claude Desktop mcpServers lost \"other\": %s", cfg["mcpServers"])
+	}
+	if _, ok := cfg["globalShortcut"]; !ok {
+		t.Error("Claude Desktop config lost globalShortcut")
+	}
+	if !exists(t, f.claudeSkill()) {
+		t.Error("Claude Code's skill was removed by Claude Desktop's uninstall")
+	}
+	if calls := f.calls(); len(calls) != 0 {
+		t.Errorf("ran %d commands, want none for Claude Desktop: %+v", len(calls), calls)
+	}
+}
+
 func TestUninstallNoAgentsFound(t *testing.T) {
 	f := newFake(t)
 	useUninstall(t, f)
 
 	out, err := runUninstall(t, []string{"-y"}, validConfig(), failReader{t})
-	if err == nil || !strings.Contains(err.Error(), "no supported agents found") {
+	if want := "no supported agents found (looked for Claude Code, Claude Desktop and opencode)"; err == nil || err.Error() != want {
 		t.Fatalf("uninstall error = %v, want one saying no supported agents were found\nstdout:\n%s", err, out)
 	}
 	if calls := f.calls(); len(calls) != 0 {

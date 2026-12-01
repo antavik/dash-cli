@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -76,6 +77,7 @@ type fake struct {
 	paths   map[string]string // binary name -> path on the fake PATH
 	version string
 	fail    map[string]error
+	goos    string // Env.GOOS; "" finds no Claude Desktop
 
 	mu      sync.Mutex
 	runs    []runCall
@@ -111,7 +113,36 @@ func (f *fake) env() inst.Env {
 		Getenv:   func(string) string { return "" },
 		LookPath: f.lookPath,
 		Run:      f.run,
+		GOOS:     f.goos,
 	}
+}
+
+// addDesktop makes f a darwin machine with Claude Desktop installed: its
+// config directory exists under the fake home, its config file does not yet.
+func (f *fake) addDesktop(t *testing.T) {
+	t.Helper()
+	f.goos = "darwin"
+	if err := os.MkdirAll(filepath.Dir(f.desktopJSON()), 0o750); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// desktopJSON is Claude Desktop's config file under the fake home.
+func (f *fake) desktopJSON() string {
+	return filepath.Join(f.home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+}
+
+// listLine returns the line of out listing the found agent "<n>. <name>",
+// failing the test when there is none.
+func listLine(t *testing.T, out, item string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "  "+item+" ") {
+			return line
+		}
+	}
+	t.Fatalf("stdout lists no %q\nstdout:\n%s", item, out)
+	return ""
 }
 
 func (f *fake) lookPath(name string) (string, error) {
@@ -291,7 +322,7 @@ func TestAnswers(t *testing.T) {
 		{
 			name: "empty answer installs all", input: "\n",
 			wantClaude: true, wantOpencode: true,
-			wantOut: []string{"Restart running agent sessions to load the changes."},
+			wantOut: []string{restartFooter},
 		},
 		{
 			name: "n installs nothing", input: "n\n",
@@ -301,7 +332,7 @@ func TestAnswers(t *testing.T) {
 		{
 			name: "a number installs that agent", input: "2\n",
 			wantOpencode: true,
-			wantOut:      []string{"Restart running agent sessions to load the changes."},
+			wantOut:      []string{restartFooter},
 		},
 		{
 			name: "an invalid answer asks again", input: "x\ny\n",
@@ -408,17 +439,18 @@ func TestYesInstallsAllWithoutAsking(t *testing.T) {
 		"/fake/bin/claude",
 		"2. opencode",
 		"/fake/bin/opencode",
-		`Each selected agent gets the MCP server "dash-api" (` + testExe + ` mcp)`,
+		`Each selected agent gets the MCP server "dash-api" (` + testExe + ` mcp), replacing any existing "dash-api" entry, and the skill "dash-docs" where it supports one.`,
+		"Not found: Claude Desktop\n",
 		`Claude Code: MCP server "dash-api" added; skill written to ` + f.claudeSkill(),
 		`opencode: MCP server "dash-api" added; skill written to ` + f.opencodeSkill(),
-		"Restart running agent sessions to load the changes.",
+		restartFooter,
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("stdout lacks %q\nstdout:\n%s", s, out)
 		}
 	}
 	if strings.Contains(out, "Not found on PATH") {
-		t.Errorf("stdout has a not-found line with both agents found\nstdout:\n%s", out)
+		t.Errorf("stdout has the old \"Not found on PATH\" line\nstdout:\n%s", out)
 	}
 }
 
@@ -430,7 +462,7 @@ func TestNotFoundAgentListed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install error = %v, want nil\nstdout:\n%s", err, out)
 	}
-	notFound := strings.Index(out, "Not found on PATH: opencode")
+	notFound := strings.Index(out, "Not found: Claude Desktop, opencode\n")
 	if notFound < 0 {
 		t.Fatalf("stdout lacks the not-found line\nstdout:\n%s", out)
 	}
@@ -472,7 +504,7 @@ func TestNoMCPAgent(t *testing.T) {
 	}
 	for _, s := range []string{
 		"opencode: MCP server skipped (" + note + "); skill written to " + f.opencodeSkill(),
-		"Restart running agent sessions to load the changes.",
+		restartFooter,
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("stdout lacks %q\nstdout:\n%s", s, out)
@@ -485,7 +517,7 @@ func TestNoAgentsFound(t *testing.T) {
 	use(t, f)
 
 	out, err := runInstall(t, []string{"-y"}, validConfig(), failReader{t})
-	if err == nil || !strings.Contains(err.Error(), "no supported agents found") {
+	if want := "no supported agents found (looked for Claude Code, Claude Desktop and opencode)"; err == nil || err.Error() != want {
 		t.Fatalf("install error = %v, want one saying no supported agents were found\nstdout:\n%s", err, out)
 	}
 	if calls := f.calls(); len(calls) != 0 {
@@ -522,6 +554,84 @@ func TestFailedStep(t *testing.T) {
 	}
 	if !skillWritten(t, f.opencodeSkill()) {
 		t.Error("opencode skill not written")
+	}
+	// opencode succeeded, so its changes need the restart too.
+	if !strings.Contains(out, restartFooter) {
+		t.Errorf("stdout lacks %q although opencode installed\nstdout:\n%s", restartFooter, out)
+	}
+}
+
+// TestAllFailedNoFooter checks the restart footer is not printed when every
+// selected agent failed.
+func TestAllFailedNoFooter(t *testing.T) {
+	f := newFake(t, "claude")
+	f.fail["claude add-json"] = errors.New("boom")
+	use(t, f)
+
+	out, err := runInstall(t, []string{"-y"}, validConfig(), failReader{t})
+	if err == nil || !strings.Contains(err.Error(), "install failed for 1 agent") {
+		t.Fatalf("install error = %v, want install failed for 1 agent\nstdout:\n%s", err, out)
+	}
+	if strings.Contains(out, "Restart running agent sessions") {
+		t.Errorf("stdout has the restart footer with every agent failed\nstdout:\n%s", out)
+	}
+}
+
+// TestInstallClaudeDesktop checks -y with Claude Desktop found lists it with
+// its notes, writes dash-api into its config file without running anything
+// for it, skips its skill, and prints the restart footer.
+func TestInstallClaudeDesktop(t *testing.T) {
+	f := newFake(t, "claude")
+	f.addDesktop(t)
+	use(t, f)
+
+	out, err := runInstall(t, []string{"-y"}, validConfig(), failReader{t})
+	if err != nil {
+		t.Fatalf("install -y error = %v, want nil\nstdout:\n%s", err, out)
+	}
+
+	line := listLine(t, out, "2. Claude Desktop")
+	if !strings.Contains(line, "  "+f.desktopJSON()) {
+		t.Errorf("Claude Desktop list line %q does not show %s", line, f.desktopJSON())
+	}
+	if want := "  (quit Claude Desktop before continuing; skills come from your claude.ai account)"; !strings.HasSuffix(line, want) {
+		t.Errorf("Claude Desktop list line = %q, want it to end with %q", line, want)
+	}
+	for _, s := range []string{
+		"Not found: opencode\n",
+		`Claude Desktop: MCP server "dash-api" added; skill skipped (upload it in Claude Desktop under Customize > Skills)` + "\n",
+		`Claude Code: MCP server "dash-api" added; skill written to ` + f.claudeSkill(),
+		restartFooter + "\n",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("stdout lacks %q\nstdout:\n%s", s, out)
+		}
+	}
+
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	data, err := os.ReadFile(f.desktopJSON())
+	if err != nil {
+		t.Fatalf("read Claude Desktop config: %v", err)
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("Claude Desktop config %s does not parse: %v", data, err)
+	}
+	if got, ok := cfg.MCPServers["dash-api"]; !ok || got.Command != testExe || !slices.Equal(got.Args, []string{"mcp"}) {
+		t.Errorf("Claude Desktop config mcpServers.dash-api = %+v (present %v), want command %s, args [mcp]", got, ok, testExe)
+	}
+
+	for _, c := range f.installRuns() {
+		if c.name != "/fake/bin/claude" {
+			t.Errorf("ran %s %q, want only Claude Code's commands", c.name, c.args)
+		}
+	}
+	if got := len(f.mcpAdds("claude")); got != 1 {
+		t.Errorf("claude MCP server added %d times, want 1", got)
 	}
 }
 
