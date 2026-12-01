@@ -12,16 +12,21 @@ import (
 // with no '[' and no table therefore cost the guard nothing while 23 KB of
 // nested <ol start=1000000000000000000> rendered as 8.4 MB.
 //
-// The guard models it per element and per '\n' of rendered pre/code text:
+// The guard models it per line: 3 lines per element (linesPerElement), one
+// per '\n' of rendered pre/code text and one per table row:
 //
 //	indent = sum of the per-line prefix widths of the ancestor containers
 //	         (blockquote 2; li in ul 2; li in ol digits(last number) + 2, at
-//	         most 22)
+//	         most 22; b, strong, em, i and h1–h6 4)
 //	levels = number of those ancestors
-//	output += 2 * indent    (limit 1<<26 = 67,108,864)
+//	output += 2 * indent    (limit 1<<25 = 33,554,432)
 //	work   += indent * levels (limit 1<<30 = 1,073,741,824)
 //
-// and container depth (blockquote, ul, ol and li each count one) is at most 64.
+// plus 2 * levels of work per text byte (4 for '<' and '>'), and container
+// depth (each of those containers, and li, counts one) is at most 64. The
+// per-case figures below predate the 3-lines-per-element charge, which
+// triples their element terms without changing any outcome; see
+// complexity_prerender_test.go.
 //
 // For <ol start=1000000000000000000> with one item the marker is
 // "1000000000000000000. ": 19 digits + 2 = 21 columns.
@@ -59,7 +64,7 @@ func TestCheckComplexityNesting(t *testing.T) {
 		{
 			// Depth 60 is allowed. indent 60 * 2 = 120, levels 60:
 			// work 200000 * 120 * 60 = 1.44e9 > 1<<30 (output
-			// 200000 * 2 * 120 = 4.8e7 stays under 1<<26).
+			// 200000 * 2 * 120 = 4.8e7 is over 1<<25 as well).
 			name: "60 nested blockquotes around 200000 br",
 			src:  nest("<blockquote>", "</blockquote>", 60, strings.Repeat("<br>", 200000)),
 			want: ErrTooComplex,
@@ -74,7 +79,7 @@ func TestCheckComplexityNesting(t *testing.T) {
 		{
 			// Depth 30 * 2 = 60 is allowed. indent 30 * 21 = 630, levels 30:
 			// work 80000 * 630 * 30 = 1.5e9 > 1<<30;
-			// output 80000 * 2 * 630 = 1.0e8 > 1<<26.
+			// output 80000 * 2 * 630 = 1.0e8 > 1<<25.
 			name: "30 nested ol start=1e18 around 80000 br",
 			src:  nest(bigStart, "</li></ol>", 30, strings.Repeat("x<br>", 80000)),
 			want: ErrTooComplex,

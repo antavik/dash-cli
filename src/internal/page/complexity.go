@@ -41,9 +41,21 @@ var ErrTooComplex = errors.New("page is too complex to convert to Markdown")
 // Nesting: every <blockquote> prefixes each line of its rendered content with
 // "> " and every list indents each line of its items by the marker width,
 // re-copying the content at each level, so deep nesting multiplies the output
-// with no '[' and no table. The guard charges each element and each newline
-// of pre/code text with the prefix width of its ancestor containers (see
-// nesting) and limits the container depth.
+// with no '[' and no table. Bold, italic and headings act the same way: the
+// converter wraps every line of a <b>, <strong>, <em> or <i> in its delimiters,
+// and a heading inside inline content becomes a <strong>. The guard charges
+// each element (as linesPerElement lines), each row of a table and each
+// newline of pre/code text with the prefix width of its ancestor containers,
+// and each text byte with one copy per container level (see nesting). It
+// limits the container depth and the element depth: the converter's
+// pre-render passes walk the ancestors of every node.
+//
+// Pre-render: the converter rewrites the DOM before it renders (merging
+// adjacent bold and italic elements, turning headings inside inline content
+// into <strong>, moving list items), which can move shallow content deep into
+// nested containers. ToMarkdown therefore detaches the root, so no pass can
+// reach the rest of the document, and runs the guard again on the rewritten
+// DOM after every pre-render pass (see recheckPriority).
 //
 // Every estimate over-counts what the converter does, so the guard fails
 // safe: it may reject a page the converter could have handled, never the
@@ -65,13 +77,27 @@ const (
 	maxSpan = 1000
 	// maxNestingOutput bounds the modelled bytes of line prefixes that
 	// blockquotes and lists add to the output.
-	maxNestingOutput = 1 << 26
+	maxNestingOutput = 1 << 25
 	// maxNestingWork bounds the modelled bytes those prefixes cost to copy:
 	// each container level re-copies the prefixed lines of its content.
 	maxNestingWork = 1 << 30
-	// maxNestingDepth bounds the number of blockquote, ul, ol and li
-	// ancestors of a node.
+	// maxNestingDepth bounds the number of container ancestors of a node:
+	// blockquote, ul, ol, li, b, strong, em, i and h1–h6.
 	maxNestingDepth = 64
+	// maxElementDepth bounds the element depth of the converted tree, the
+	// root included. The pre-render passes walk every node's ancestors, so
+	// their work grows with the square of the depth.
+	maxElementDepth = 256
+	// linesPerElement is the number of output lines an element is charged
+	// for: "t<pre></pre>" renders 6 newlines, which the 2 bytes per prefix
+	// column of lines cover.
+	linesPerElement = 3
+	// tableExtraLines is the lines a table renders besides its rows: the
+	// header separator, a caption and the blank line around it.
+	tableExtraLines = 3
+	// delimiterWidth is the bytes a bold or italic level adds to each line:
+	// "**" before and after.
+	delimiterWidth = 4
 	// maxListMarker is the widest ordered list marker: a 20-character int64
 	// ("-9223372036854775808") followed by ". ".
 	maxListMarker = 22
@@ -126,13 +152,14 @@ type complexityGuard struct {
 	spans    spanRing
 }
 
-// nesting is the context of a node in the walk: whether it is in code and
-// the line prefixes its ancestor containers add.
+// nesting is the context of a node in the walk: whether it is in code, the
+// line prefixes its ancestor containers add and its element depth.
 type nesting struct {
 	code   bool
 	indent uint64 // sum of the per-line prefix widths of the ancestor containers
 	levels uint64 // number of ancestor containers that add a prefix
-	depth  uint64 // number of blockquote, ul, ol and li ancestors
+	depth  uint64 // number of container ancestors (see maxNestingDepth)
+	elems  uint64 // element depth: 1 for the root once walk has entered it
 }
 
 // inner returns the context of n's children, n an element in context s.
@@ -142,6 +169,8 @@ type nesting struct {
 // the widest of the first and last number plus ". ". The width is charged to
 // the list, not to its li: the converter renders every child of a list as an
 // item, moving stray content into the previous li or wrapping it in a new one.
+// Bold and italic wrap each line in delimiters (delimiterWidth); headings
+// count as bold, which they become inside inline content.
 func (s nesting) inner(n *html.Node) nesting {
 	var width uint64
 	switch n.Data {
@@ -152,6 +181,8 @@ func (s nesting) inner(n *html.Node) nesting {
 		width = 2
 	case "ol":
 		width = olMarkerWidth(n)
+	case "b", "strong", "em", "i", "h1", "h2", "h3", "h4", "h5", "h6":
+		width = delimiterWidth
 	case "li":
 	default:
 		return s
@@ -196,8 +227,9 @@ var (
 	errBracketScan  = fmt.Errorf("%w: too many unmatched '[' before the rest of the page", ErrTooComplex)
 	errTableCells   = fmt.Errorf("%w: tables have too many cells", ErrTooComplex)
 	errSpanWork     = fmt.Errorf("%w: table cells span too many rows or columns", ErrTooComplex)
-	errNesting      = fmt.Errorf("%w: nested quotes and lists multiply the output", ErrTooComplex)
-	errNestingDepth = fmt.Errorf("%w: quotes and lists are nested more than %d deep", ErrTooComplex, maxNestingDepth)
+	errNesting      = fmt.Errorf("%w: nested quotes, lists and emphasis multiply the output", ErrTooComplex)
+	errNestingDepth = fmt.Errorf("%w: quotes, lists and emphasis are nested more than %d deep", ErrTooComplex, maxNestingDepth)
+	errElementDepth = fmt.Errorf("%w: elements are nested more than %d deep", ErrTooComplex, maxElementDepth)
 )
 
 func (g *complexityGuard) walk(n *html.Node, s nesting) error {
@@ -210,6 +242,9 @@ func (g *complexityGuard) walk(n *html.Node, s nesting) error {
 				return err
 			}
 		}
+		if err := g.copies(n.Data, s); err != nil {
+			return err
+		}
 		return g.text(n.Data, s.code)
 	case html.ElementNode:
 		if skippedByConverter(n) {
@@ -220,15 +255,19 @@ func (g *complexityGuard) walk(n *html.Node, s nesting) error {
 			// a <td> inside <svg> where no table structure bounds it.
 			return fmt.Errorf("%w: <%s> in %s content", ErrTooComplex, n.Data, n.Namespace)
 		}
+		s.elems++
+		if s.elems > maxElementDepth {
+			return errElementDepth
+		}
 		g.scan = satAdd(g.scan, satMul(elementCost, g.open))
 		if g.scan > maxBracketScan {
 			return errBracketScan
 		}
-		if err := g.lines(1, s); err != nil {
+		if err := g.lines(linesPerElement, s); err != nil {
 			return err
 		}
 		if n.Data == "table" {
-			if err := g.table(n); err != nil {
+			if err := g.table(n, s); err != nil {
 				return err
 			}
 		}
@@ -258,6 +297,21 @@ func (g *complexityGuard) lines(k uint64, s nesting) error {
 	g.output = satAdd(g.output, satMul(k, 2*s.indent))
 	g.work = satAdd(g.work, satMul(k, satMul(s.indent, s.levels)))
 	if g.output > maxNestingOutput || g.work > maxNestingWork {
+		return errNesting
+	}
+	return nil
+}
+
+// copies adds the work of copying the text t once per container level of s:
+// each level re-copies its rendered content. A byte renders as at most 2
+// (with a backslash), '<' and '>' as 4 ("&lt;", "&gt;").
+func (g *complexityGuard) copies(t string, s nesting) error {
+	if s.levels == 0 {
+		return nil
+	}
+	rendered := satMul(2, satAdd(uint64(len(t)), uint64(strings.Count(t, "<")+strings.Count(t, ">")))) //nolint:gosec // G115: lengths are >= 0
+	g.work = satAdd(g.work, satMul(rendered, s.levels))
+	if g.work > maxNestingWork {
 		return errNesting
 	}
 	return nil
@@ -297,10 +351,14 @@ func (g *complexityGuard) text(s string, code bool) error {
 	return nil
 }
 
-// table adds the cost of the table element n.
-func (g *complexityGuard) table(n *html.Node) error {
+// table adds the cost of the table element n in context s. Every row it
+// renders, the rows rowspans add included, is a line with s's prefix.
+func (g *complexityGuard) table(n *html.Node, s nesting) error {
 	e := tableEstimate{spans: &g.spans}
-	cells, work := e.cost(n)
+	cells, work, rows := e.cost(n)
+	if err := g.lines(satAdd(rows, tableExtraLines), s); err != nil {
+		return err
+	}
 	g.cells = satAdd(g.cells, cells)
 	g.spanWork = satAdd(g.spanWork, work)
 	if g.cells > maxTableCells {
@@ -316,18 +374,18 @@ func (g *complexityGuard) table(n *html.Node) error {
 // plugin renders for table, the header row included. Spans above maxSpan are
 // clamped in the DOM first.
 func estimateTableCells(table *html.Node) int {
-	cells, _ := tableCost(table)
+	cells, _, _ := tableCost(table)
 	if cells > math.MaxInt {
 		return math.MaxInt
 	}
 	return int(cells)
 }
 
-// tableCost estimates the cells the table plugin renders for table and the
-// work of inserting the cells its spans cover. It clamps spans above maxSpan
-// in the DOM. Nested tables are left to their own estimate: a table holding
-// another table is not rendered as a table.
-func tableCost(table *html.Node) (cells, spanWork uint64) {
+// tableCost estimates the cells the table plugin renders for table, the work
+// of inserting the cells its spans cover and the rows it renders. It clamps
+// spans above maxSpan in the DOM. Nested tables are left to their own
+// estimate: a table holding another table is not rendered as a table.
+func tableCost(table *html.Node) (cells, spanWork, rows uint64) {
 	var spans spanRing
 	e := tableEstimate{spans: &spans}
 	return e.cost(table)
@@ -356,7 +414,7 @@ type spanRing [maxSpan + 1]uint64
 // cover(y) the sum of the colspans of the rowspan > 1 cells of rows before y
 // that reach y. Every row is padded to the widest, so:
 //
-//	rows     = max(number of rows, largest y + r)
+//	rows     = max(number of rows, largest y + r), the header row included
 //	cols     = maxCols + max over y of cover(y)
 //	cells    = rows * cols
 //	spanWork = cols * sum of (c*r - 1) over all cells
@@ -380,7 +438,7 @@ type tableEstimate struct {
 	used     bool      // a cell has rowspan > 1: spans holds changes
 }
 
-func (e *tableEstimate) cost(table *html.Node) (cells, spanWork uint64) {
+func (e *tableEstimate) cost(table *html.Node) (cells, spanWork, rows uint64) {
 	e.header = headerRow(table)
 	// Row 0: the header row, or the empty row the plugin adds.
 	if e.header != nil {
@@ -399,9 +457,9 @@ func (e *tableEstimate) cost(table *html.Node) (cells, spanWork uint64) {
 			e.spans[y%uint64(len(e.spans))] = 0
 		}
 	}
-	rows := max(e.row, e.maxEnd)
+	rows = max(e.row, e.maxEnd)
 	cols := satAdd(e.maxCols, e.maxCover)
-	return satMul(rows, cols), satMul(e.mods, cols)
+	return satMul(rows, cols), satMul(e.mods, cols), rows
 }
 
 // startRow moves to the next row.
