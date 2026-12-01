@@ -1,6 +1,7 @@
 // Package install registers dash-cli with the coding agents found on the
 // machine: it adds the "dash-api" MCP server through each agent's own CLI and
 // writes the dash-docs skill into the agent's user-level skills directory.
+// Uninstall takes both back out.
 //
 // Everything that touches the world outside the process (home directory,
 // environment, PATH lookups and running commands) goes through Env, so tests
@@ -327,23 +328,41 @@ func skillPath(env Env, a Agent) (string, error) {
 	var dir string
 	switch a.ID {
 	case claudeID:
-		dir = env.Getenv("CLAUDE_CONFIG_DIR")
-		switch {
-		case dir == "":
-			dir = filepath.Join(env.Home, ".claude")
-		case !filepath.IsAbs(dir):
-			return "", errors.New("CLAUDE_CONFIG_DIR must be an absolute path")
+		d, err := claudeConfigDir(env)
+		if err != nil {
+			return "", err
 		}
+		dir = d
 	case opencodeID:
-		base := env.Getenv("XDG_CONFIG_HOME")
-		if base == "" || !filepath.IsAbs(base) {
-			base = filepath.Join(env.Home, ".config")
-		}
-		dir = filepath.Join(base, "opencode")
+		dir = opencodeConfigDir(env)
 	default:
 		return "", fmt.Errorf("unknown agent %q", a.ID)
 	}
 	return filepath.Join(dir, "skills", SkillName, "SKILL.md"), nil
+}
+
+// claudeConfigDir returns Claude Code's config directory: $CLAUDE_CONFIG_DIR,
+// which must be absolute, or ~/.claude when it is unset.
+func claudeConfigDir(env Env) (string, error) {
+	dir := env.Getenv("CLAUDE_CONFIG_DIR")
+	switch {
+	case dir == "":
+		return filepath.Join(env.Home, ".claude"), nil
+	case !filepath.IsAbs(dir):
+		return "", errors.New("CLAUDE_CONFIG_DIR must be an absolute path")
+	}
+	return dir, nil
+}
+
+// opencodeConfigDir returns opencode's global config directory:
+// $XDG_CONFIG_HOME/opencode when $XDG_CONFIG_HOME is absolute, else
+// ~/.config/opencode.
+func opencodeConfigDir(env Env) string {
+	base := env.Getenv("XDG_CONFIG_HOME")
+	if base == "" || !filepath.IsAbs(base) {
+		base = filepath.Join(env.Home, ".config")
+	}
+	return filepath.Join(base, "opencode")
 }
 
 // writeSkill writes the embedded skill to path, creating its directory and
