@@ -3,9 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,27 +19,16 @@ import (
 // real In structs of the tools and a capturing call function, so no Service
 // is needed.
 
-// maxArgsBytes is the size cap on the wire arguments: 64 KiB.
-const maxArgsBytes = 64 << 10
-
 // capture is a call function for any In that records every In it gets and
-// succeeds with {Result: true}.
+// succeeds with {Result: true}. handle runs it synchronously, so it needs no
+// lock.
 type capture[In any] struct {
-	mu    sync.Mutex
 	calls []In
 }
 
 func (c *capture[In]) call(_ context.Context, in In) (dash.FTSResult, error) {
-	c.mu.Lock()
 	c.calls = append(c.calls, in)
-	c.mu.Unlock()
 	return dash.FTSResult{Result: true}, nil
-}
-
-func (c *capture[In]) recorded() []In {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.calls)
 }
 
 // runCapture runs the handler handle builds around a fresh capture with raw
@@ -55,7 +42,7 @@ func runCapture[In any](t *testing.T, cfg Config, raw string) (*mcp.CallToolResu
 	if err != nil {
 		t.Fatalf("handler error = %v, want a result", err)
 	}
-	return res, c.recorded()
+	return res, c.calls
 }
 
 // checkRejected checks that raw fails decoding for In with an InvalidInput
@@ -209,6 +196,7 @@ func TestDecodeErrorMessages(t *testing.T) {
 		{name: "string", run: checkRejected[enableDocsetFTSIn], raw: `"str"`, want: notObject},
 		{name: "number", run: checkRejected[searchDocumentationIn], raw: `5`, want: notObject},
 		{name: "offset string", run: checkRejected[loadDocumentationPageIn], raw: `{"offset":"1"}`, want: `Invalid argument "offset": got string, want integer.`},
+		{name: "offset fraction", run: checkRejected[loadDocumentationPageIn], raw: `{"offset":1.5}`, want: `Invalid argument "offset": got number 1.5, want integer.`},
 		{name: "max_results bool", run: checkRejected[searchDocumentationIn], raw: `{"max_results":true}`, want: `Invalid argument "max_results": got bool, want integer.`},
 		{name: "search_snippets string", run: checkRejected[searchDocumentationIn], raw: `{"search_snippets":"yes"}`, want: `Invalid argument "search_snippets": got string, want boolean.`},
 		{name: "identifier number", run: checkRejected[enableDocsetFTSIn], raw: `{"identifier":5}`, want: `Invalid argument "identifier": got number, want string.`},
@@ -243,8 +231,7 @@ func TestDecodeSizeCap(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{name: "one byte over", raw: queryArgs(t, maxArgsBytes+1)},
-		{name: "70000-char query", raw: `{"query":"` + strings.Repeat("q", 70000) + `"}`},
+		{name: "one byte over", raw: queryArgs(t, maxArguments+1)},
 		{name: "over and malformed", raw: `{"query":"` + strings.Repeat("q", 70000)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,9 +243,9 @@ func TestDecodeSizeCap(t *testing.T) {
 
 	// Regression guard (passes before and after): the cap is inclusive.
 	t.Run("exactly 64 KiB decodes", func(t *testing.T) {
-		raw := queryArgs(t, maxArgsBytes)
+		raw := queryArgs(t, maxArguments)
 		in := checkCalledOnce[searchDocumentationIn](t, raw)
-		if want := maxArgsBytes - len(`{"query":""}`); len(in.Query) != want {
+		if want := maxArguments - len(`{"query":""}`); len(in.Query) != want {
 			t.Errorf("call got a query of %d bytes, want %d", len(in.Query), want)
 		}
 	})

@@ -33,50 +33,55 @@ func ours(command string, args []string) bool {
 	return filepath.Base(command) == "dash-cli" && len(args) >= 1 && args[0] == "mcp"
 }
 
+// object decodes the JSON object b. Keys are matched exactly, the last
+// duplicate winning, as the agents' own JSON parsers do; encoding/json's
+// struct tags would match them case-insensitively. ok is false when b is not
+// an object (JSON null decodes to a nil map).
+func object(b []byte) (map[string]json.RawMessage, bool) {
+	var obj map[string]json.RawMessage
+	err := json.Unmarshal(b, &obj)
+	return obj, err == nil
+}
+
+// member decodes obj[key] into a T. ok is false when the member is missing
+// or is not a T.
+func member[T any](obj map[string]json.RawMessage, key string) (v T, ok bool) {
+	raw, found := obj[key]
+	if !found || json.Unmarshal(raw, &v) != nil {
+		return v, false
+	}
+	return v, true
+}
+
 // stdioEntryOurs reports whether the JSON entry b, in Claude Code's or Claude
 // Desktop's shape ({"command": "...", "args": [...]}), was added by dash-cli.
 // An entry that is not an object, or whose command or args is missing or
-// ill-typed, is not. Keys are matched exactly, the last duplicate winning, as
-// the agents' own JSON parsers do.
+// ill-typed, is not.
 func stdioEntryOurs(b []byte) bool {
-	var e map[string]json.RawMessage
-	if err := json.Unmarshal(b, &e); err != nil {
-		return false
-	}
-	var command string
-	var args []string
-	if json.Unmarshal(e["command"], &command) != nil || json.Unmarshal(e["args"], &args) != nil {
-		return false
-	}
-	return ours(command, args)
+	e, _ := object(b)
+	command, okCommand := member[string](e, "command")
+	args, okArgs := member[[]string](e, "args")
+	return okCommand && okArgs && ours(command, args)
 }
 
 // opencodeEntryOurs reports whether the JSON entry b, in opencode's shape
 // ({"command": ["...", ...]}), was added by dash-cli. A command that is not a
 // non-empty array of strings is not.
 func opencodeEntryOurs(b []byte) bool {
-	var e map[string]json.RawMessage
-	if err := json.Unmarshal(b, &e); err != nil {
-		return false
-	}
-	var command []string
-	if json.Unmarshal(e["command"], &command) != nil || len(command) == 0 {
-		return false
-	}
-	return ours(command[0], command[1:])
+	e, _ := object(b)
+	command, ok := member[[]string](e, "command")
+	return ok && len(command) > 0 && ours(command[0], command[1:])
 }
 
 // UninstallResult is the outcome of uninstalling from one agent. A step with
 // nothing to remove has its Removed field false and its error nil. MCPRemoved
 // and MCPErr may both be set when only some opencode config files were cleaned.
-// A dash-api entry dash-cli did not add is left in place and its config file
-// listed in MCPForeign; that alone is not a failure.
 type UninstallResult struct {
 	Agent      Agent
 	MCPRemoved bool
 	MCPErr     error
 	// MCPForeign lists the config files where a dash-api entry not added by
-	// dash-cli was left in place.
+	// dash-cli was left in place; that alone is not a failure.
 	MCPForeign   []string
 	SkillPath    string // SKILL.md path looked at (set whenever it could be computed)
 	SkillRemoved bool
@@ -91,8 +96,9 @@ func (r UninstallResult) Failed() bool {
 // Uninstall removes dash-cli's dash-api MCP server and then the dash-docs skill
 // (unless a.NoSkill is set: nothing is removed) from a found agent. The steps
 // are independent: an MCP failure still removes the skill. An agent that was
-// not found fails both steps without running, reading or removing anything. A step whose context is already done fails
-// with an error wrapping ctx.Err() and does nothing.
+// not found fails both steps without running, reading or removing anything.
+// A step whose context is already done fails with an error wrapping
+// ctx.Err() and does nothing.
 //
 // Claude Code's server is removed with "claude mcp remove -s user"; opencode
 // has no remove command, so its global config files are edited in place,
@@ -216,15 +222,22 @@ const (
 
 // claudeServer reports which user-scope dash-api server the .claude.json
 // content b holds. A b that can't be parsed counts as claudeOurs, so it
-// keeps being removed with Claude's CLI.
+// keeps being removed with Claude's CLI. The "mcpServers" key is matched
+// exactly, like the entry's own keys (see object).
 func claudeServer(b []byte) claudeEntry {
-	var cfg struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
+	cfg, ok := object(b)
+	if !ok {
 		return claudeOurs
 	}
-	entry, ok := cfg.MCPServers[ServerName]
+	raw, ok := cfg["mcpServers"]
+	if !ok {
+		return claudeNone
+	}
+	servers, ok := object(raw)
+	if !ok {
+		return claudeOurs
+	}
+	entry, ok := servers[ServerName]
 	switch {
 	case !ok:
 		return claudeNone

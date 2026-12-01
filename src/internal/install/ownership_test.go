@@ -465,6 +465,55 @@ func TestUninstallClaudeOursOrUnknownStillRemoves(t *testing.T) {
 	}
 }
 
+// claudeServer matches "mcpServers" exactly, the last duplicate winning, as
+// Claude's JSON.parse does: a differently cased key is some other setting.
+func TestClaudeServerExactKey(t *testing.T) {
+	const foreign = `{"type": "stdio", "command": "uvx", "args": ["dash-mcp-server"]}`
+	tests := []struct {
+		name    string
+		content string
+		want    claudeEntry
+	}{
+		{name: "upper-case key beside an empty mcpServers", content: `{"MCPSERVERS": {"dash-api": ` + foreign + `}, "mcpServers": {}}`, want: claudeNone},
+		{name: "upper-case key alone", content: `{"MCPSERVERS": {"dash-api": ` + foreign + `}}`, want: claudeNone},
+		{name: "mixed-case key alone", content: `{"McpServers": {"dash-api": ` + desktopOurs + `}}`, want: claudeNone},
+		{name: "ours", content: `{"mcpServers": {"dash-api": ` + desktopOurs + `}}`, want: claudeOurs},
+		{name: "foreign", content: `{"mcpServers": {"dash-api": ` + foreign + `}}`, want: claudeForeign},
+		{name: "last duplicate wins, empty", content: `{"mcpServers": {"dash-api": ` + foreign + `}, "mcpServers": {}}`, want: claudeNone},
+		{name: "last duplicate wins, foreign", content: `{"mcpServers": {}, "mcpServers": {"dash-api": ` + foreign + `}}`, want: claudeForeign},
+		{name: "no mcpServers", content: `{"numStartups": 7}`, want: claudeNone},
+		{name: "null mcpServers", content: `{"mcpServers": null}`, want: claudeNone},
+		{name: "mcpServers not an object", content: `{"mcpServers": "x"}`, want: claudeOurs},
+		{name: "not an object", content: `[]`, want: claudeOurs},
+		{name: "unparseable", content: `{not json`, want: claudeOurs},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := claudeServer([]byte(tt.content)); got != tt.want {
+				t.Errorf("claudeServer(%s) = %v, want %v", tt.content, got, tt.want)
+			}
+		})
+	}
+}
+
+// A foreign dash-api entry under a differently cased "MCPSERVERS" key is not
+// Claude's server list: uninstall finds no entry and runs nothing.
+func TestUninstallClaudeCaseFoldedKeyIsNoEntry(t *testing.T) {
+	env := newEnv(t, nil, nil, &fakeRun{})
+	env.Run = failRun(t)
+	cfg := filepath.Join(env.Home, ".claude.json")
+	const content = `{"MCPSERVERS": {"dash-api": {"type": "stdio", "command": "uvx", "args": ["dash-mcp-server"]}}, "mcpServers": {}}`
+	writeTestFile(t, cfg, content, 0o600)
+
+	res := Uninstall(context.Background(), env, claudeAgent)
+
+	if res.MCPRemoved || res.MCPErr != nil {
+		t.Errorf("MCP = removed %v, err %v; want not removed, nil", res.MCPRemoved, res.MCPErr)
+	}
+	assertForeign(t, res)
+	assertBytes(t, cfg, []byte(content))
+}
+
 // Entries of ours leave MCPForeign empty for every agent.
 func TestUninstallOursReportsNoForeign(t *testing.T) {
 	t.Run("opencode", func(t *testing.T) {

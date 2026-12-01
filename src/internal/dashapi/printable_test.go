@@ -2,6 +2,7 @@ package dashapi
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -130,6 +131,31 @@ func TestPrintableInvisibleFormat(t *testing.T) {
 		{"emoji ZWJ sequence kept", "👨\u200d👩\u200d👧", "👨\u200d👩\u200d👧"},
 		{"Indic ZWNJ kept", "क\u094d\u200cष", "क\u094d\u200cष"},
 
+		// After a selector or joiner, a second one is dropped whatever its
+		// class, so alternating runs cannot carry a payload either. A joiner
+		// right after a variation selector is kept: RGI emoji such as ❤️‍🔥
+		// and 🏳️‍🌈 put VS16 before their ZWJ.
+		{"alternating VS16 and ZWJ run", "a" + strings.Repeat("\ufe0f\u200d", 50) + "b", "a\ufe0f\u200db"},
+		{"alternating ZWJ and VS16 run", "a" + strings.Repeat("\u200d\ufe0f", 50) + "b", "a\u200db"},
+		{"alternating ZWNJ and VS1 run", "a" + strings.Repeat("\u200c\ufe00", 50) + "b", "a\u200cb"},
+		{"VS after joiner dropped", "a\u200d\ufe0fb", "a\u200db"},
+		{"deleted runes do not split a mixed run", "a\ufe0f\u200b\u200d\u200b\ufe0f\u200cb", "a\ufe0f\u200db"},
+		{"heart on fire kept", "❤\ufe0f\u200d🔥", "❤\ufe0f\u200d🔥"},
+		{"rainbow flag kept", "🏳\ufe0f\u200d🌈", "🏳\ufe0f\u200d🌈"},
+		{"eye in speech bubble kept", "👁\ufe0f\u200d🗨\ufe0f", "👁\ufe0f\u200d🗨\ufe0f"},
+		{"keycap sequence kept", "1\ufe0f\u20e3 #\ufe0f\u20e3", "1\ufe0f\u20e3 #\ufe0f\u20e3"},
+		{"flag sequence kept", "🇯🇵", "🇯🇵"},
+
+		// U+034F (combining grapheme joiner) and the Mongolian free variation
+		// selectors U+180B..U+180F count as variation selectors.
+		{"CGJ run collapses to first", "a\u034f\u034f\u034fb", "a\u034fb"},
+		{"Mongolian FVS run collapses to first", "a\u180b\u180cb", "a\u180bb"},
+		{"Mongolian FVS4 after FVS1 dropped", "a\u180b\u180fb", "a\u180bb"},
+		{"CGJ, FVS and VS mixed run", "a\ufe0f\u034f\u180b\ufe00b", "a\ufe0fb"},
+		{"CGJ after joiner dropped", "a\u200d\u034fb", "a\u200db"},
+		{"single CGJ kept", "a\u0308\u034f\u0301", "a\u0308\u034f\u0301"},
+		{"single Mongolian FVS kept", "\u1820\u180b", "\u1820\u180b"},
+
 		// Regression guards: behaviour that must not change.
 		{"newline and tab kept", "a\tb\nc", "a\tb\nc"},
 		{"NUL still ?", "a\x00b", "a?b"},
@@ -151,5 +177,17 @@ func TestPrintableInvisibleFormat(t *testing.T) {
 				t.Errorf("Printable(%+q) = %+q, want %+q", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+// Printable must not allocate on text it leaves alone, emoji and Indic
+// sequences with their selectors and joiners included.
+func TestPrintableCleanTextDoesNotAllocate(t *testing.T) {
+	in := "ok 東京 👨\u200d👩\u200d👧 ❤\ufe0f\u200d🔥 1\ufe0f\u20e3 क\u094d\u200cष a\u0308\u034f\u0301 \u1820\u180b"
+	if got := Printable(in); got != in {
+		t.Fatalf("Printable(%+q) = %+q, want it unchanged", in, got)
+	}
+	if n := testing.AllocsPerRun(100, func() { _ = Printable(in) }); n != 0 {
+		t.Errorf("Printable on clean text allocated %v times, want 0", n)
 	}
 }

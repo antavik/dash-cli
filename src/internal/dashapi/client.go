@@ -191,10 +191,14 @@ func excerpt(body []byte) string {
 //   - every other rune IsUnprintable reports (zero-width and format
 //     characters, Unicode tags, the variation selectors supplement, Hangul
 //     fillers) is deleted, so it cannot hide text from the reader;
-//   - a run of two or more variation selectors (U+FE00..U+FE0F), or of two or
-//     more joiners (U+200C, U+200D), collapses to its first, so such runs
-//     cannot encode hidden data while emoji and Indic text keep their single
-//     selector or joiner;
+//   - runs of variation selectors and joiners are cut short, so they cannot
+//     encode hidden data: a selector or joiner right after a joiner is
+//     deleted, and so is a selector right after a selector. Selectors here
+//     are U+FE00..U+FE0F, U+034F (combining grapheme joiner) and
+//     U+180B..U+180F (Mongolian free variation selectors); joiners are
+//     U+200C and U+200D. A joiner right after a selector is kept, as RGI
+//     emoji such as ❤️‍🔥 put VS16 before their ZWJ, so at most a selector
+//     and a joiner survive in a row, and emoji and Indic text keep theirs;
 //   - invalid UTF-8 becomes U+FFFD.
 //
 // Runs are judged on the output, so deleted runes between two selectors do
@@ -250,14 +254,28 @@ func firstChange(s string) int {
 	return -1
 }
 
-// repeats reports whether r continues a run that Printable collapses: a
-// variation selector (U+FE00..U+FE0F) after another, or a joiner (U+200C,
-// U+200D) after another.
+// repeats reports whether r continues a run that Printable cuts short: a
+// selector or joiner after a joiner, or a selector after a selector. Valid
+// text puts a visible base after a joiner, and at most one selector on a
+// base; only a joiner may follow a selector (❤️‍🔥 is U+2764 U+FE0F U+200D
+// U+1F525).
 func repeats(prev, r rune) bool {
-	return (isVariationSelector(r) && isVariationSelector(prev)) || (isJoiner(r) && isJoiner(prev))
+	switch {
+	case isJoiner(prev):
+		return isJoiner(r) || isVariationSelector(r)
+	case isVariationSelector(prev):
+		return isVariationSelector(r)
+	}
+	return false
 }
 
-func isVariationSelector(r rune) bool { return r >= 0xfe00 && r <= 0xfe0f }
+// isVariationSelector reports whether r is a variation selector
+// (U+FE00..U+FE0F), the combining grapheme joiner (U+034F) or a Mongolian
+// free variation selector (U+180B..U+180F): invisible marks that only modify
+// the rune before them.
+func isVariationSelector(r rune) bool {
+	return (r >= 0xfe00 && r <= 0xfe0f) || r == 0x034f || (r >= 0x180b && r <= 0x180f)
+}
 
 func isJoiner(r rune) bool { return r == 0x200c || r == 0x200d }
 
