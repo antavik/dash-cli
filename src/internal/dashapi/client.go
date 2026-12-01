@@ -1,6 +1,7 @@
 package dashapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -68,7 +69,7 @@ func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]b
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	body, err := readBody(resp, limit)
 	if err != nil {
 		return nil, transportError(ctx, op, err)
 	}
@@ -79,6 +80,24 @@ func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]b
 		return nil, classify(op, resp.StatusCode, body, nil)
 	}
 	return body, nil
+}
+
+// readBody reads at most limit+1 bytes of resp.Body, so the caller can tell
+// a body over limit. When Content-Length promises a body that fits, the
+// buffer is grown once up front: io.ReadAll would regrow it on the way and
+// allocate about twice the body. The read still stops at limit+1, so a
+// Content-Length that lies small cannot slip a larger body past the limit.
+// An unknown, zero or over-limit length keeps io.ReadAll, which beats an
+// unsized bytes.Buffer.
+func readBody(resp *http.Response, limit int64) ([]byte, error) {
+	r := io.LimitReader(resp.Body, limit+1)
+	if resp.ContentLength <= 0 || resp.ContentLength > limit {
+		return io.ReadAll(r)
+	}
+	var buf bytes.Buffer
+	buf.Grow(int(resp.ContentLength) + bytes.MinRead)
+	_, err := buf.ReadFrom(r)
+	return buf.Bytes(), err
 }
 
 // transportError maps an error from sending a request or reading its body.
