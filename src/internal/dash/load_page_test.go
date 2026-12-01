@@ -871,3 +871,48 @@ func TestLoadPageMarkdownError(t *testing.T) {
 		}
 	})
 }
+
+// TestLoadPageLoadURLPrintable checks that the echoed LoadURL goes through
+// dashapi.Printable on success, on a page failure and on a Check rejection
+// (audit A-102). The fragment is not path-checked, so a bidi override there
+// reaches a successful load.
+func TestLoadPageLoadURLPrintable(t *testing.T) {
+	tests := []struct {
+		name     string
+		loadURL  string
+		handlers dashapitest.Handlers
+		wantErr  bool
+	}{
+		{"success, RLO in fragment", docURL(bigPath + "#//dash_ref_s5/Section/Fi\u202Eve/0"), nil, false},
+		{"page 404, RLO in fragment", docURL(docsetPath + "#//dash_ref_x/Function/\u202EX/0"), dashapitest.Handlers{"GET /Dash/": "page_404"}, true},
+		{"rejected, ESC in path", docURL("/Dash/abc/a\x1b[31mb.html"), nil, true},
+		{"rejected, RLO in path", docURL("/Dash/abc/a\u202Eb.html"), nil, true},
+		{"rejected, C1 CSI in host", "http://127.0.0.1\u009b:50777" + docsetPath, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFakeDash(t, tt.handlers)
+				s := newService(t, f.overrideOptions(t))
+				want := dashapi.Printable(tt.loadURL)
+				if want == tt.loadURL {
+					t.Fatalf("Printable(%q) is the input; the row tests nothing", tt.loadURL)
+				}
+
+				out, err := s.LoadPage(t.Context(), tt.loadURL, 0)
+				if tt.wantErr {
+					requirePageFailed(t, out, err, want)
+				} else if err != nil {
+					t.Fatalf("LoadPage: %v", err)
+				} else if out.LoadURL != want {
+					t.Errorf("LoadURL = %q, want Printable(input) %q", out.LoadURL, want)
+				}
+				for _, r := range out.LoadURL {
+					if dashapi.IsUnprintable(r) {
+						t.Errorf("LoadURL %q keeps rune %U", out.LoadURL, r)
+					}
+				}
+			})
+		})
+	}
+}

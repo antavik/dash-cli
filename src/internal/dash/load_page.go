@@ -14,7 +14,8 @@ import (
 
 // LoadPage loads the documentation page loadURL points to, cut to the
 // section its fragment names, as Markdown, from rune offset on. LoadURL
-// echoes the input, on success and on every failure.
+// echoes the input, made safe by dashapi.Printable, on success and on every
+// failure; the checks, the fragment and the request use the raw input.
 //
 // The load_url policy, the offset and the page size are checked before any
 // discovery or request. Discovery then runs as for every operation (the
@@ -30,7 +31,7 @@ import (
 // has the same length and digest, so paging through a page converts it once
 // instead of once per chunk.
 func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (DocumentationPage, error) {
-	out := DocumentationPage{LoadURL: loadURL}
+	out := DocumentationPage{LoadURL: dashapi.Printable(loadURL)}
 	target, err := Check(loadURL)
 	if err != nil {
 		return finish(out, err)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/antavik/dash-cli/src/internal/dashapi"
+	"github.com/antavik/dash-cli/src/internal/page"
 )
 
 // acceptCases are load_urls Check must accept, each with the exact target it
@@ -122,6 +123,24 @@ var acceptCases = []struct {
 		name: "other leftover escape",
 		raw:  "http://127.0.0.1:50810/Dash/abc/operator%253D.html",
 		want: url.URL{Scheme: "http", Host: "127.0.0.1:50810", Path: "/Dash/abc/operator%3D.html"},
+	},
+
+	// The joiners are not unprintable (dashapi.IsUnprintable): emoji ZWJ
+	// sequences and ZWNJ in Indic and Persian names stay legal in a path.
+	{
+		name: "encoded ZWJ emoji sequence",
+		raw:  "http://127.0.0.1:50810/Dash/abc/%F0%9F%91%A8%E2%80%8D%F0%9F%92%BB.html",
+		want: url.URL{Scheme: "http", Host: "127.0.0.1:50810", Path: "/Dash/abc/\U0001F468\u200d\U0001F4BB.html"},
+	},
+	{
+		name: "raw ZWJ emoji sequence",
+		raw:  "http://127.0.0.1:50810/Dash/abc/\U0001F468\u200d\U0001F4BB.html",
+		want: url.URL{Scheme: "http", Host: "127.0.0.1:50810", Path: "/Dash/abc/\U0001F468\u200d\U0001F4BB.html"},
+	},
+	{
+		name: "encoded ZWNJ",
+		raw:  "http://127.0.0.1:50810/Dash/abc/a%E2%80%8Cb.html",
+		want: url.URL{Scheme: "http", Host: "127.0.0.1:50810", Path: "/Dash/abc/a\u200cb.html"},
 	},
 }
 
@@ -260,6 +279,7 @@ func TestCheckAccepts(t *testing.T) {
 			if got != tt.want {
 				t.Errorf("Check(%q) target = %#v, want %#v", tt.raw, got, tt.want)
 			}
+			requireCleanRequestURI(t, tt.raw, got)
 		})
 	}
 }
@@ -298,6 +318,7 @@ func TestCheckAcceptsCapturedLoadURLs(t *testing.T) {
 			if got != want {
 				t.Errorf("Check(%q) target = %#v, want %#v", raw, got, want)
 			}
+			requireCleanRequestURI(t, raw, got)
 		})
 	}
 }
@@ -314,6 +335,12 @@ func FuzzCheck(f *testing.F) {
 	}
 	for _, lu := range readLoadURLs(f) {
 		f.Add(lu.raw)
+	}
+	for _, tt := range unprintablePathCases {
+		f.Add(tt.raw)
+	}
+	for _, tt := range queryEncodingCases {
+		f.Add(checkQueryBase + tt.rawQuery)
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
 		target, err := Check(raw)
@@ -334,9 +361,16 @@ func FuzzCheck(f *testing.F) {
 		if target.Path != checked {
 			t.Fatalf("Check(%q) target path = %q, want the checked path %q", raw, target.Path, checked)
 		}
-		if target.RawQuery != in.RawQuery {
-			t.Fatalf("Check(%q) target query = %q, want %q", raw, target.RawQuery, in.RawQuery)
+		for _, r := range checked {
+			if dashapi.IsUnprintable(r) {
+				t.Fatalf("Check accepted %q, whose path %q holds unprintable rune %U", raw, checked, r)
+			}
 		}
+		if want := escapeQueryRef(in.RawQuery); target.RawQuery != want {
+			t.Fatalf("Check(%q) target query = %q, want %q (RFC 3986 query encoding of %q)",
+				raw, target.RawQuery, want, in.RawQuery)
+		}
+		requireCleanRequestURI(t, raw, target)
 
 		// What goes on the wire: Go re-escapes the target, and the result
 		// must decode, after dot-segment removal, back to the checked path,
@@ -451,4 +485,166 @@ func removeDotSegments(p string) string {
 		}
 	}
 	return "/" + strings.Join(out, "/")
+}
+
+// unprintableMsg is the fixed message of the rejection of a path holding a
+// rune dashapi.IsUnprintable reports (audit A-102, N2).
+const unprintableMsg = "invalid load_url: path must not contain control or invisible characters."
+
+// unprintablePathCases are load_urls whose decoded path holds a control or
+// invisible rune, percent-encoded or raw where url.Parse lets it through.
+// Each is otherwise a legal page URL under /Dash/, so only the new rule can
+// refuse it.
+var unprintablePathCases = []struct {
+	name string
+	raw  string
+}{
+	{"encoded NUL", "http://127.0.0.1:50810/Dash/%00x"},
+	{"encoded LF", "http://127.0.0.1:50810/Dash/%0Ax"},
+	{"encoded TAB", "http://127.0.0.1:50810/Dash/%09x"},
+	{"encoded DEL", "http://127.0.0.1:50810/Dash/%7Fx"},
+	{"encoded C1 CSI", "http://127.0.0.1:50810/Dash/%C2%9Bx"},
+	{"encoded RLO", "http://127.0.0.1:50810/Dash/%E2%80%AEx"},
+	{"encoded ZWSP", "http://127.0.0.1:50810/Dash/%E2%80%8Bx"},
+	{"encoded tag U+E0041", "http://127.0.0.1:50810/Dash/%F3%A0%81%81x"},
+	{"encoded lowercase RLO", "http://127.0.0.1:50810/Dash/abc/a%e2%80%aeb.html"},
+	{"raw C1 CSI", "http://127.0.0.1:50810/Dash/\u009bx"},
+	{"raw RLO", "http://127.0.0.1:50810/Dash/\u202Ex"},
+	{"raw ZWSP", "http://127.0.0.1:50810/Dash/\u200Bx"},
+	{"raw tag U+E0041", "http://127.0.0.1:50810/Dash/\U000E0041x"},
+	{"raw RLO deep in path", "http://[::1]:50810/Dash/abc/index\u202Elmth.html"},
+}
+
+// TestCheckRejectsUnprintablePath checks that checkPath refuses a decoded
+// path with any rune dashapi.IsUnprintable reports, with the fixed message.
+func TestCheckRejectsUnprintablePath(t *testing.T) {
+	for _, tt := range unprintablePathCases {
+		t.Run(tt.name, func(t *testing.T) {
+			u, perr := url.Parse(tt.raw)
+			if perr != nil {
+				t.Fatalf("url.Parse(%q): %v; the row must reach checkPath", tt.raw, perr)
+			}
+			if !strings.ContainsFunc(u.Path, dashapi.IsUnprintable) {
+				t.Fatalf("decoded path %q has no unprintable rune; the row tests nothing", u.Path)
+			}
+
+			got, err := Check(tt.raw)
+			if err == nil {
+				t.Fatalf("Check(%q) = %q, nil; want an error", tt.raw, got.String())
+			}
+			assertPolicyError(t, err)
+			var de *dashapi.Error
+			if errors.As(err, &de) && de.Msg != unprintableMsg {
+				t.Errorf("Msg = %q, want %q", de.Msg, unprintableMsg)
+			}
+		})
+	}
+}
+
+// checkQueryBase is a legal page URL the query rows append "?query" to.
+const checkQueryBase = "http://127.0.0.1:50810/Dash/x/load?"
+
+// queryEncodingCases pin how Check rebuilds the raw query (audit A-102, N3):
+// every byte outside the RFC 3986 query characters
+// (ALPHA DIGIT - . _ ~ ! $ & ' ( ) * + , ; = : @ / ?) is percent-encoded,
+// '%' is kept as is, and everything else is kept byte for byte.
+var queryEncodingCases = []struct {
+	name     string
+	rawQuery string
+	want     string
+}{
+	{"space", "a b", "a%20b"},
+	{"delimiters and unwise", "x=\"<>`{}|^\\", "x=%22%3C%3E%60%7B%7D%7C%5E%5C"},
+	{"brackets", "a=[0]", "a=%5B0%5D"},
+	{"raw UTF-8", "é", "%C3%A9"},
+	{"raw C1 CSI", "\u009b31m", "%C2%9B31m"},
+	{"raw RLO", "q=a\u202Eb", "q=a%E2%80%AEb"},
+	{"already encoded", "a%20b", "a%20b"},
+	{"encoded percent kept", "a=%252f%5c", "a=%252f%5c"},
+	{"stray percent kept", "a=100%", "a=100%"},
+	{"every allowed character", "AZaz09-._~!$&'()*+,;=:@/?", "AZaz09-._~!$&'()*+,;=:@/?"},
+	{"captured apple request_key", "request_key=ls/documentation/uikit/uiview", "request_key=ls/documentation/uikit/uiview"},
+	{"captured man page query", "query=ls(1)", "query=ls(1)"},
+	{"captured typealias request_key", "request_key=lc/documentation/corefoundation/cgfloat-c.typealias", "request_key=lc/documentation/corefoundation/cgfloat-c.typealias"},
+}
+
+func TestCheckEncodesQuery(t *testing.T) {
+	for _, tt := range queryEncodingCases {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := checkQueryBase + tt.rawQuery
+			got, err := Check(raw)
+			if err != nil {
+				t.Fatalf("Check(%q) error = %v, want nil", raw, err)
+			}
+			if got.RawQuery != tt.want {
+				t.Errorf("Check(%q) RawQuery = %q, want %q", raw, got.RawQuery, tt.want)
+			}
+			if want := "/Dash/x/load?" + tt.want; got.RequestURI() != want {
+				t.Errorf("Check(%q) RequestURI() = %q, want %q", raw, got.RequestURI(), want)
+			}
+			requireCleanRequestURI(t, raw, got)
+		})
+	}
+}
+
+// TestCheckApostropheRoundTrip pins that a %27 in a load_url (as Dash's
+// search results write ') reaches the same request as a raw ', and that its
+// fragment decodes to the anchor with a plain ' (audit A-102, M3).
+func TestCheckApostropheRoundTrip(t *testing.T) {
+	const (
+		encoded = "http://127.0.0.1:50001/Dash/abc/a%27b.html#x%27y"
+		plain   = "http://127.0.0.1:50001/Dash/abc/a'b.html"
+		wantURI = "/Dash/abc/a%27b.html"
+	)
+	enc, err := Check(encoded)
+	if err != nil {
+		t.Fatalf("Check(%q) error = %v, want nil", encoded, err)
+	}
+	pl, err := Check(plain)
+	if err != nil {
+		t.Fatalf("Check(%q) error = %v, want nil", plain, err)
+	}
+	if enc.RequestURI() != wantURI {
+		t.Errorf("Check(%q).RequestURI() = %q, want %q", encoded, enc.RequestURI(), wantURI)
+	}
+	if pl.RequestURI() != wantURI {
+		t.Errorf("Check(%q).RequestURI() = %q, want %q", plain, pl.RequestURI(), wantURI)
+	}
+	if anchor, ok := page.ParseFragment(encoded); !ok || anchor != "x'y" {
+		t.Errorf("page.ParseFragment(%q) = %q, %v; want \"x'y\", true", encoded, anchor, ok)
+	}
+}
+
+// requireCleanRequestURI fails unless the request line Go sends for target
+// is plain ASCII with no space or control byte, and its query holds none of
+// the characters RFC 3986 leaves out of a query.
+func requireCleanRequestURI(t *testing.T, raw string, target url.URL) {
+	t.Helper()
+	uri := target.RequestURI()
+	for i := range len(uri) {
+		if c := uri[i]; c <= 0x20 || c >= 0x7f {
+			t.Fatalf("Check(%q) RequestURI() %q has byte %#02x at %d", raw, uri, c, i)
+		}
+	}
+	if _, query, ok := strings.Cut(uri, "?"); ok {
+		if i := strings.IndexAny(query, "\"<>`{}|\\^"); i >= 0 {
+			t.Fatalf("Check(%q) RequestURI() %q has %q in its query", raw, uri, query[i])
+		}
+	}
+}
+
+// escapeQueryRef is the reference query encoding the rows above spell out:
+// each byte outside the RFC 3986 query characters and '%' becomes %XX.
+func escapeQueryRef(q string) string {
+	const keep = "-._~!$&'()*+,;=:@/?%"
+	var b strings.Builder
+	for i := range len(q) {
+		c := q[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte(keep, c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, "%%%02X", c)
+	}
+	return b.String()
 }

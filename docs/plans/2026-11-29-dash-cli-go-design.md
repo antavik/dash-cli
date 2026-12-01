@@ -635,7 +635,7 @@ The decoded path:
 
 A trailing `/` is allowed.
 
-**Output of phase 1.** `Check` returns the target rebuilt from its checked parts: `url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded path>, RawQuery: u.RawQuery}`, without the fragment. It never copies `u.Host`.
+**Output of phase 1.** `Check` returns the target rebuilt from its checked parts: `url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded path>, RawQuery: escapeQuery(u.RawQuery)}`, without the fragment. It never copies `u.Host`.
 
 **Phase 2: send, after discovery.** Discovery still runs first (the user's choice; Python does not), so Dash is up, and launched if needed. `dashapi.Client.Page(ctx, target)` refuses a host other than the two IP literals, then sends the `GET` through the same `do` path as every API call (§5.1). Go re-escapes the path.
 

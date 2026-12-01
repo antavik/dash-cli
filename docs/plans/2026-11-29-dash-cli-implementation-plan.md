@@ -594,7 +594,7 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 **Code context**
 ```go
 // Check runs before any discovery or side effect. target is rebuilt from the checked parts:
-// url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: u.RawQuery}.
+// url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: escapeQuery(u.RawQuery)}.
 func Check(raw string) (target url.URL, err error)
 ```
 
