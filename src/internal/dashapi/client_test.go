@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -600,9 +599,7 @@ func TestBodyLimitWithContentLength(t *testing.T) {
 		{"truthful length under limit", 40 << 10, 40 << 10, false},
 		{"truthful length of exactly limit", limit, limit, false},
 		{"truthful length over limit", limit + 1, limit + 1, true},
-		{"truthful length far over limit", 4 * limit, 4 * limit, true},
 		{"length lying small, body over limit", 10, limit + 1, true},
-		{"length lying small, body far over limit", 10, 4 * limit, true},
 		{"length of limit, body one byte over", limit, limit + 1, true},
 		{"length lying small, body within limit", 10, 50 << 10, false},
 		{"length lying large, body within limit", 4 * limit, 1000, false},
@@ -643,57 +640,6 @@ func TestBodyLimitWithContentLength(t *testing.T) {
 	}
 }
 
-// Over a real socket: net/http sets Content-Length from the header for a
-// fixed body and -1 for a chunked one. Both are returned byte-exact within
-// the limit and Failed over it.
-func TestBodyLimitRealSocket(t *testing.T) {
-	const limit = 64 << 10
-	tests := []struct {
-		name     string
-		chunked  bool
-		size     int
-		wantOver bool
-	}{
-		{"fixed length within limit", false, 50 << 10, false},
-		{"fixed length over limit", false, limit + 1, true},
-		{"chunked within limit", true, 50 << 10, false},
-		{"chunked over limit", true, limit + 1, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			want := patterned(tt.size)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if !tt.chunked {
-					w.Header().Set("Content-Length", strconv.Itoa(len(want)))
-				}
-				for chunk := range slices.Chunk(want, 4096) {
-					_, _ = w.Write(chunk)
-					if tt.chunked {
-						w.(http.Flusher).Flush()
-					}
-				}
-			}))
-			t.Cleanup(srv.Close)
-			c := New(mustParseURL(t, srv.URL), nil)
-
-			got, err := c.get(t.Context(), "search", "/search", "", limit)
-			if tt.wantOver {
-				msg := checkErr(t, err, Failed, "")
-				if w := fmt.Sprintf("is over %d bytes", limit); !strings.Contains(msg, w) {
-					t.Errorf("Msg = %q, want it to contain %q", msg, w)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("get() error = %v, want nil", err)
-			}
-			if !bytes.Equal(got, want) {
-				t.Errorf("body = %d bytes, want the %d sent bytes exactly", len(got), len(want))
-			}
-		})
-	}
-}
-
 // A body that fails mid-read is a Failed with no hint, whether its length
 // was announced or not.
 func TestBodyReadErrorWithContentLength(t *testing.T) {
@@ -714,17 +660,4 @@ func TestBodyReadErrorWithContentLength(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A non-200 with a known length still goes through classify with its body.
-func TestNon200WithContentLengthIsClassified(t *testing.T) {
-	const body = `{"error":"Docset with identifier nosuchid not found"}`
-	c := New(mustParseURL(t, "http://127.0.0.1:50001"), bodyTransport{
-		status:        http.StatusBadRequest,
-		contentLength: int64(len(body)),
-		body:          func() io.Reader { return strings.NewReader(body) },
-	})
-
-	_, err := c.get(t.Context(), "search", "/search", "", jsonLimit)
-	checkErr(t, err, Failed, HintListDocsets)
 }

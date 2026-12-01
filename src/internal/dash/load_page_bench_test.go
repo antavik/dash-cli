@@ -12,9 +12,9 @@ import (
 // benchPagePath is the page the LoadPage benchmarks load from benchPageStub.
 const benchPagePath = "/Dash/bench/page.html"
 
-// benchPageHTML returns a synthetic documentation page of about 1 MB: many
-// h2 sections, each with an id, a few paragraphs and a code block, so the
-// Markdown spans many default chunks.
+// benchPageHTML returns a synthetic documentation page of about 340 KB:
+// 600 h2 sections, each with an id, a few paragraphs, a code block and a
+// table, so the Markdown spans about 5 default chunks.
 func benchPageHTML() []byte {
 	var b strings.Builder
 	b.WriteString("<html><head><title>bench</title></head><body><nav>menu</nav><main>")

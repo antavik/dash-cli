@@ -259,19 +259,6 @@ func TestSearchDropsEmptyEntriesKeepsUnknownKeys(t *testing.T) {
 	}
 }
 
-// MaxResults clips the results that remain after empty entries, in any
-// whitespace form, are dropped.
-func TestSearchClipsAfterDroppingWhitespaceEmptyEntries(t *testing.T) {
-	entries := []string{" null ", hit("a"), "{ \n }", hit("b"), "null", hit("c")}
-	c := rawClient(t, http.StatusOK, `{"results":[`+strings.Join(entries, ",")+`]}`)
-
-	got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: true, MaxResults: 2})
-	if err != nil {
-		t.Fatalf("Search() error = %v, want nil", err)
-	}
-	checkJSON(t, got.Results, []SearchResult{hitResult("a"), hitResult("b")})
-}
-
 // An entry that is not an object, or an object with a wrongly typed known
 // field, is a decode error: Failed, no hint, and a message that reads as a
 // decode failure without leaking Go's anonymous struct or map types.

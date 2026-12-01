@@ -48,7 +48,9 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		})
 	}
 	// Two fragments of one page are two sections, so the cache key holds
-	// the anchor as well as the checked URL. NUL appears in neither.
+	// the anchor as well as the checked URL. The checked URL never holds a
+	// NUL (url.Parse rejects control bytes), so the first NUL ends it and
+	// no two (URL, anchor) pairs share a key.
 	anchor, _ := page.ParseFragment(loadURL)
 	key := target.String() + "\x00" + anchor
 
@@ -59,24 +61,29 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		return err
 	})
 	if err != nil {
+		// The page is stale or Dash is gone, and the agent usually gives up
+		// on it: don't keep its Markdown. The entry is never served after a
+		// failed fetch either way.
+		s.pages.drop(key)
 		return finish(out, err)
+	}
+	sum := s.pages.digest(body)
+	md, hit := s.pages.get(key, sum, len(body))
+	var convErr error
+	if !hit {
+		md, convErr = s.markdown(body, anchor)
+	}
+	var chunk string
+	var next *int
+	if convErr == nil {
+		chunk, next, convErr = page.Paginate(md, offset, room*4)
 	}
 	// A conversion error is a bug, not a Dash failure, so it is mapped here,
 	// outside withDash, and leaves the health cache alone. withDash has
 	// already logged status=ok for the request, so the failure gets its own
 	// Error record, with no duration or status attr. A failed conversion
 	// caches nothing.
-	sum := s.pages.digest(body)
-	md, hit := s.pages.get(key, sum, len(body))
-	if !hit {
-		md, err = s.markdown(body, anchor)
-	}
-	var chunk string
-	var next *int
-	if err == nil {
-		chunk, next, err = page.Paginate(md, offset, room*4)
-	}
-	if err != nil {
+	if err := convErr; err != nil {
 		err = s.contract(ctx, err)
 		s.opts.Logger.LogAttrs(ctx, slog.LevelError, "page conversion failed",
 			slog.String("op", "load_page"),

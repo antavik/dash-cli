@@ -136,7 +136,7 @@ flowchart LR
 │   │   ├── dash/                     # Service: ONE FILE PER OPERATION
 │   │   │   ├── service.go            #   Service, Options, New, withDash
 │   │   │   ├── resolver.go  runner.go  urlpolicy.go  budget.go  types.go (Out types)
-│   │   │   ├── list_docsets.go  search.go  load_page.go  enable_fts.go
+│   │   │   ├── list_docsets.go  search.go  load_page.go  enable_fts.go  pagecache.go
 │   │   ├── page/                     # fragment.go section.go markdown.go paginate.go
 │   │   ├── render/                   # format.go docsets.go search.go page.go fts.go error.go
 │   │   └── mcpserver/                # server.go result.go + ONE FILE PER TOOL (schema literal + description + handler)
@@ -200,7 +200,7 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResponse, err
 func (c *Client) Page(ctx context.Context, target url.URL) ([]byte, error) // target built by dash.Check: loopback literal host, the load_url's own port (§10.2)
 ```
 
-Every endpoint method follows the same shape: decode into an anonymous wire struct, run `Printable` on text
+Every endpoint method follows the same shape: decode into a wire struct (search decodes each entry straight into `SearchResult`), run `Printable` on text
 fields (names, descriptions, notices, messages), and return the public type. An error returned from an endpoint
 file is always a `*dashapi.Error` built by `classify` (§7.2), or the caller's `context.Canceled`.
 
@@ -235,7 +235,7 @@ func (r SearchResults) WithError(e *dashapi.Error) SearchResults // same for the
 
 ```go
 // service.go
-type Service struct { /* options, health cache, semaphore, latch */ }
+type Service struct { /* options, health cache, page cache, semaphore, latch */ }
 func New(opts Options) (*Service, error) // an error only for an invalid BaseURL
 
 // list_docsets.go · search.go · load_page.go · enable_fts.go — one operation per file:
@@ -615,7 +615,7 @@ Run "dash-cli help <command>" for command details.
    - `offset ≥ len` → empty content and `truncated=false`. A negative offset is rejected earlier by the Service; `Paginate` itself returns a plain error for it.
    - `maxBytes < 1` is a plain error too. The Service never passes one: `LoadPage` rejects a `load_url` whose envelope uses up the page budget (§11).
 
-   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call still re-fetches the page, after discovery (the user's discovery-first decision); the fetched body is the freshness check. To spare an agent paging through a long page one full conversion per chunk, the Service keeps a single-entry cache of the converted Markdown (`dash/pagecache.go`), keyed by the checked URL plus the anchor and validated by a `maphash` digest and the length of the fetched body, so a changed page is converted again. The entry is set only when more chunks follow and cleared after the last chunk; a failed conversion caches nothing, and a failed fetch never serves the entry. At worst it holds one page's Markdown. There is no other paging state.
+   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call still re-fetches the page, after discovery (the user's discovery-first decision); the fetched body is the freshness check. To spare an agent paging through a long page one full conversion per chunk, the Service keeps a single-entry cache of the converted Markdown (`dash/pagecache.go`), keyed by the checked URL plus the anchor and validated by a `maphash` digest and the length of the fetched body, so a changed page is converted again. The entry is set only when more chunks follow and cleared after the last chunk; a failed conversion caches nothing, and a failed fetch never serves the entry and clears it. At worst it holds one page's Markdown. There is no other paging state.
 
 ### 10.2 `load_url` policy (`dash/urlpolicy.go`, security-critical)
 

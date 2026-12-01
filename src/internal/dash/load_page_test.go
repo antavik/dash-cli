@@ -488,7 +488,7 @@ func TestLoadPageCanceled(t *testing.T) {
 	})
 }
 
-// The page cache tests below (design §11) read a page in chunks through one
+// The page cache tests below (design §10.1) read a page in chunks through one
 // Service and count the conversions LoadPage runs through s.markdown.
 
 // countConversions wraps s.markdown and returns the number of conversions
@@ -501,17 +501,6 @@ func countConversions(s *Service) *int {
 	s.markdown = func(body []byte, anchor string) (string, error) {
 		*n++
 		return convert(body, anchor)
-	}
-	return n
-}
-
-// pageRequests is the number of requests for path the fake received.
-func pageRequests(f *fakeDash, path string) int {
-	n := 0
-	for _, r := range f.tr.Requests() {
-		if r.Path == path {
-			n++
-		}
 	}
 	return n
 }
@@ -560,12 +549,12 @@ func TestLoadPageCacheConvertsOnce(t *testing.T) {
 		var joined strings.Builder
 		chunks := 0
 		for offset := 0; ; {
-			before := pageRequests(f, bigPath)
+			before := countSince(f, 0, bigPath)
 			out, err := s.LoadPage(t.Context(), loadURL, offset)
 			if err != nil {
 				t.Fatalf("LoadPage(offset %d): %v", offset, err)
 			}
-			if n := pageRequests(f, bigPath) - before; n != 1 {
+			if n := countSince(f, 0, bigPath) - before; n != 1 {
 				t.Errorf("chunk %d: %d page requests, want 1 per call", chunks, n)
 			}
 			chunks++
@@ -588,7 +577,7 @@ func TestLoadPageCacheConvertsOnce(t *testing.T) {
 			t.Errorf("joined chunks (%d bytes) differ from the whole Markdown (%d bytes)", joined.Len(), len(full.Content))
 		}
 
-		before := pageRequests(f, bigPath)
+		before := countSince(f, 0, bigPath)
 		out, err := s.LoadPage(t.Context(), loadURL, 0)
 		if err != nil {
 			t.Fatalf("LoadPage(offset 0) after the last chunk: %v", err)
@@ -596,7 +585,7 @@ func TestLoadPageCacheConvertsOnce(t *testing.T) {
 		if *conversions != 2 {
 			t.Errorf("chunk 0 after the last chunk: %d conversions in all, want 2 (the cache is cleared after the last chunk)", *conversions)
 		}
-		if n := pageRequests(f, bigPath) - before; n != 1 {
+		if n := countSince(f, 0, bigPath) - before; n != 1 {
 			t.Errorf("chunk 0 after the last chunk: %d page requests, want 1", n)
 		}
 		if out.Content == "" || !strings.HasPrefix(full.Content, out.Content) {
@@ -628,7 +617,7 @@ func TestLoadPageCacheSingleChunk(t *testing.T) {
 		if *conversions != 2 {
 			t.Errorf("%d conversions for two single-chunk reads, want 2", *conversions)
 		}
-		if n := pageRequests(f, bigPath); n != 2 {
+		if n := countSince(f, 0, bigPath); n != 2 {
 			t.Errorf("%d page requests, want 2", n)
 		}
 		if second.Content != first.Content {
@@ -750,6 +739,7 @@ func TestLoadPageCacheStale(t *testing.T) {
 		opts := f.overrideOptions(t)
 		opts.Transport = stub
 		s := newService(t, opts)
+		conversions := countConversions(s)
 		smallChunks(s, loadURL)
 
 		first, err := s.LoadPage(t.Context(), loadURL, 0)
@@ -767,6 +757,53 @@ func TestLoadPageCacheStale(t *testing.T) {
 		requirePageFailed(t, out, err, loadURL)
 		if stub.Hits() != 2 {
 			t.Errorf("%d page requests, want 2", stub.Hits())
+		}
+
+		// The failed fetch let the entry go: once the page is back, the
+		// next chunk converts it again.
+		stub.status = 0
+		stub.body = stubPageHTML(40, "alpha")
+		if _, err := s.LoadPage(t.Context(), loadURL, *first.NextOffset); err != nil {
+			t.Fatalf("chunk 1 after the page is back: %v", err)
+		}
+		if *conversions != 2 {
+			t.Errorf("%d conversions, want 2: a failed fetch must clear the entry", *conversions)
+		}
+	})
+}
+
+// TestLoadPageCacheOtherKeyKeepsEntry checks the usual agent pattern: while
+// paging through one page, a one-chunk read of another page leaves the
+// first page's entry alone, so its next chunk is not converted again.
+func TestLoadPageCacheOtherKeyKeepsEntry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		opts := f.overrideOptions(t)
+		opts.Transport = &pageStub{rt: f.tr, path: stubPagePath, body: "<html><body><p>x</p></body></html>"}
+		s := newService(t, opts)
+		conversions := countConversions(s)
+		long := docURL(bigPath + "#s5")
+		smallChunks(s, long)
+
+		first, err := s.LoadPage(t.Context(), long, 0)
+		if err != nil {
+			t.Fatalf("chunk 0: %v", err)
+		}
+		if first.NextOffset == nil {
+			t.Fatal("chunk 0 has no NextOffset: the test needs a page of several chunks")
+		}
+		other, err := s.LoadPage(t.Context(), docURL(stubPagePath), 0)
+		if err != nil {
+			t.Fatalf("other page: %v", err)
+		}
+		if other.NextOffset != nil {
+			t.Fatal("the other page is more than one chunk: the test needs a single-chunk page")
+		}
+		if _, err := s.LoadPage(t.Context(), long, *first.NextOffset); err != nil {
+			t.Fatalf("chunk 1: %v", err)
+		}
+		if *conversions != 2 {
+			t.Errorf("%d conversions, want 2: the other page's last chunk must not clear this page's entry", *conversions)
 		}
 	})
 }
