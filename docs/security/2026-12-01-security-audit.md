@@ -3,20 +3,21 @@
 Pre-release security audit of dash-cli, done before the first public release. This report covers what was reviewed, how, what was found, and what was fixed or accepted.
 
 - **Code audited:** branch `antavik/a-102-security-check`, starting from `d666082`, which includes the A-100 install/uninstall and A-101 performance work.
-- **Fixes:** commits `c540002`..`a1697c2` on the same branch.
+- **Fixes:** commits `c540002`..`e38c2e1` on the same branch.
 - **Toolchain:** Go 1.27.4, macOS (Apple silicon).
 - **Real Dash:** never contacted. Every reproduction ran against a fake Dash on loopback, in a scratch copy of the repository.
 
 ## Summary
 
-There are no Critical or High findings. Four Medium findings were found and all four are fixed:
+There are no Critical or High findings. Five Medium findings were found and all five are fixed:
 
 1. **Quadratic page conversion.** A hostile page could pin a CPU for hours.
 2. **Table-conversion memory blow-up.** A 60-byte table could allocate gigabytes.
 3. **Release build cache poisoning.** The release build could pick up a cache written by third-party code.
 4. **No build provenance.** Releases carried no signed provenance.
+5. **Nested-quote and nested-list amplification, and a section-root bypass of the conversion guard.** Both were found in the final review of the fixes.
 
-Most Low findings are fixed. The rest are accepted, each with a reason, or are listed as actions for the maintainer. `make lint test` passes with total coverage 95.6% (95.4% before), and govulncheck reports no vulnerabilities.
+Most Low findings are fixed. The rest are accepted, each with a reason, or are listed as actions for the maintainer. `make lint test` passes with total coverage 95.9% (95.4% before), and govulncheck reports no vulnerabilities.
 
 ## Scope and threat model
 
@@ -45,7 +46,7 @@ Out of scope: Dash itself, the agents (Claude Code, opencode, Claude Desktop), a
    - install and uninstall;
    - the MCP server, CLI and rendering;
    - supply chain and CI.
-3. **Plan and fix review:** an adversarial plan review over three cycles, which found the table-plugin issue (N6) and two bypasses of the first conversion guard. Then a final review of the implementation.
+3. **Plan and fix review:** an adversarial plan review over three cycles, which found the table-plugin issue (N6) and two bypasses of the first conversion guard. Then a final review of the implementation over up to three cycles, which found N7, a section-root bypass of the guard, a false positive in the table bound, alternating-joiner smuggling and a release-check gap.
 4. **Verification:** every fix is test-first (RED, then GREEN), and every reproduced denial-of-service payload was re-run against the fixed code.
 
 ## Findings
@@ -58,6 +59,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
 |---|---|---|---|
 | N1 | **Quadratic HTML-to-Markdown conversion.** html-to-markdown v2.5.2's unescaper (`escape.isImageOrLinkStartBracket`) scans from every escaped `[` to the next `]` or newline across the whole rendered page. 128 KiB of `[` took 4.3 s; a 16 MiB page would take about 20 h. Conversion ran outside `-timeout`, and the CLI ignored a second Ctrl-C. | CWE-407, CWE-400 | Fixed, `46ed913` and `a1697c2` |
 | N6 | **Table plugin amplification.** colspan and rowspan are not clamped, short rows are padded to the widest row, and cells are padded to their column's width. A 60-byte `<td colspan=2000 rowspan=2000>` produced 16 MB of output and 1.4 GB of allocations; a 160 KB page allocated 5.4 GB; a colspan of 100000 means an out-of-memory crash. Plan review also found span integer overflow, table elements nesting inside `<svg>`/`<math>`, rendered `<template>` content, and quadratic `slices.Insert` on span cells. | CWE-400, CWE-770, CWE-190 | Fixed, `46ed913` |
+| N7 | **Nested-quote and nested-list amplification.** Each `<blockquote>` level prefixes every output line with `> `, and each list level indents every line by its marker width (up to 21 columns for `<ol start=1000000000000000000>`). 200 nested blockquotes turned 18 KB into 1.6 MB in 1.1 s; 100 nested big-start lists turned 23 KB into 8.4 MB in 2.4 s. Separately, a load_url fragment could make a `<script>` or `<template>` the section root: the guard skipped it, but the converter rendered its children unguarded. | CWE-400, CWE-407 | Fixed, `e38c2e1` |
 | S1 | **Release cache poisoning.** setup-go's cache was on by default. It was saved by the `checks` job, which runs third-party linters and tests, and restored into the `release` build. | CWE-494, CWE-829 | Fixed, `6c9c557` |
 | S2 | **No build provenance.** Releases had no attestation, and `checksums.txt` was unsigned and stored next to the archives. | Scorecard Signed-Releases | Fixed, `6c9c557` (needs a public repo) |
 
@@ -65,6 +67,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
 - **N1 and N6.** `page.ToMarkdown` now makes one O(n) pass over the DOM before converting. The pass estimates, on the high side, the cost of the bracket scan and of the table work (cells, and span inserts), using saturating arithmetic, and returns `ErrTooComplex` above fixed caps (2^30, 2^20 and 2^26).
   - colspan and rowspan above 1000 are clamped. Table elements inside svg/math are refused. `<template>` is dropped. Table cells use minimal padding.
   - The pass adds about 1% to conversion time. The real fixture pages are thousands of times under the caps.
+  - The pass also models the per-line prefix of nested quotes and lists (output and work), and refuses nesting deeper than 64. A removed element never matches a section anchor, and nothing is rendered for one. The table bound uses the widest row plus the largest concurrent rowspan cover, so long legitimate tables are not refused.
   - LoadPage reports `Failed`, "The page is too complex to convert to Markdown.". A second SIGINT or SIGTERM now ends the process.
   - Measured after the fix:
 
@@ -75,6 +78,9 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
     | 128 KiB of `[` | 4.3 s | rejected in 1 ms |
     | Inline-code bypass of the first guard | — | rejected |
     | `<svg>` nesting | — | rejected |
+    | 200 nested blockquotes | 1.6 MB in 1.1 s | rejected in µs |
+    | 100 nested `<ol start=1e18>` | 8.4 MB in 2.4 s | rejected in µs |
+    | `<script id=x>` section root | converted unguarded | renders nothing |
     | Span overflow | — | clamped |
 
 - **S1.** `cache: false` and `check-latest: true` on both jobs in release.yml.
@@ -85,6 +91,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
 | ID | Finding | CWE | Status |
 |---|---|---|---|
 | M1 | `Printable` let invisible format characters through: Unicode tag characters (the "ASCII smuggling" channel), zero-width characters, BOM, word joiners, U+2028/2029, the variation-selector supplement and the Hangul fillers. A docset could hide instructions from the human reader that the LLM still reads. | CWE-116, CWE-1427 | Fixed, `e148785` |
+| M1b | Runs alternating variation selectors and joiners, and stacked U+034F or Mongolian free variation selectors, survived `Printable`. | CWE-1427 | Fixed (emoji such as ❤️‍🔥 kept), `5b154ee` |
 | M2 | MCP arguments were decoded with encoding/json v1, which matches keys case-insensitively and lets the last duplicate win. `{"identifier":"safe","IDENTIFIER":"evil"}` turned on full-text search for `evil`. | CWE-436 | Fixed, `0c4faa1` |
 | M3 | The echoed `load_url` and identifier were not passed through `Printable`. url.Parse accepts C1 and bidi characters in a path. | CWE-150 | Fixed, `2e19163` |
 | M4 | There was no size cap on MCP arguments. | CWE-770 | Fixed (64 KiB cap), `0c4faa1` |
@@ -99,7 +106,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
 | S4 | The Homebrew formula took sha256 text from `checksums.txt` without checking it, so Ruby could be injected. | CWE-94 | Fixed (hashes computed from the archives, hex only), `6c9c557` |
 | S6 | The release could build with a stale cached Go patch release. | CWE-1104 | Fixed (`check-latest`), `6c9c557` |
 | S7 | Archives recorded the builder's user and group names. | Privacy | Fixed (`tar --numeric-owner`), `6c9c557` |
-| S8 | A re-run release `--clobber`ed published assets. | Release integrity | Fixed (an existing release skips build, attestation and upload), `6c9c557` |
+| S8 | A re-run release `--clobber`ed published assets. | Release integrity | Fixed (an existing release skips build, attestation and upload; any `gh` error other than "release not found" stops the job), `6c9c557` and `22c2030` |
 | S9 | There was no SECURITY.md. | Scorecard Security-Policy | Fixed, `6c9c557` |
 | S10 | There were no dependency updates; go-sdk v1.9.0 fixes the frame-size cap of IOTransport. | Scorecard Dependency-Update-Tool | Fixed (dependabot, go-sdk v1.9.0), `c540002` and `6c9c557` |
 | S11 | ci.yml persisted the checkout token. | zizmor artipacked | Fixed, `6c9c557` |
@@ -117,6 +124,7 @@ Also fixed: the MCP server instructions now tell clients to treat search results
 | I-F6 | `replaceFile` checks the owner write bit and breaks hard links. | Edge case; root-owned files under sudo are now refused anyway. |
 | I-F7 | A blank answer to the install/uninstall prompt counts as "yes", even when stdin is piped. | `-y` skips the prompt anyway. The real control is the agent's permission (I-F3). |
 | I-F8 | Uninstall still runs `opencode --version` from PATH. | It is the same binary the user runs; Go's LookPath refuses `.` in PATH. |
+| I-F2c | `.claude.json`'s `mcpServers` key was matched case-insensitively. | Fixed, `5b154ee`. |
 | I-F2b | Uninstall still treats a SKILL.md in our `dash-docs` directory as ours. A legacy `.config.json`, when `.claude.json` has no entry, still forces `claude mcp remove`. | Our directory name; Claude's own CLI decides there. |
 | Install | Install still replaces any existing `dash-api` entry. | By design: it takes over the entry of the Python server it replaces. The prompt says so. |
 | I3 | One malformed JSON-RPC frame ends the MCP session. | SDK behaviour; only the client controls the stream. |
