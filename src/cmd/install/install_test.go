@@ -439,7 +439,7 @@ func TestYesInstallsAllWithoutAsking(t *testing.T) {
 		"/fake/bin/claude",
 		"2. opencode",
 		"/fake/bin/opencode",
-		`Each selected agent gets the MCP server "dash-api" (` + testExe + ` mcp), replacing any existing "dash-api" entry, and the skill "dash-docs" where it supports one.`,
+		`Each selected agent gets the MCP server "dash-api", replacing any existing "dash-api" entry, and the skill "dash-docs" where it supports one.`,
 		"Not found: Claude Desktop\n",
 		`Claude Code: MCP server "dash-api" added; skill written to ` + f.claudeSkill(),
 		`opencode: MCP server "dash-api" added; skill written to ` + f.opencodeSkill(),

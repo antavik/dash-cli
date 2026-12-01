@@ -84,8 +84,8 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 		return errors.New("no supported agents found (looked for Claude Code, Claude Desktop and opencode)")
 	}
 	list(stdio.Out, found, missing)
-	fmt.Fprintf(stdio.Out, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q where it supports one.\n",
-		inst.ServerName, env.Exe, inst.ServerName, inst.SkillName)
+	fmt.Fprintf(stdio.Out, "\nEach selected agent gets the MCP server %q, replacing any existing %q entry, and the skill %q where it supports one.\n",
+		inst.ServerName, inst.ServerName, inst.SkillName)
 
 	selected := all(len(found))
 	if !yes {
