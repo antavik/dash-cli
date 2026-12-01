@@ -77,7 +77,8 @@ type fake struct {
 	paths   map[string]string // binary name -> path on the fake PATH
 	version string
 	fail    map[string]error
-	goos    string // Env.GOOS; "" finds no Claude Desktop
+	goos    string            // Env.GOOS; "" finds no Claude Desktop
+	vars    map[string]string // Env.Getenv; unset keys are ""
 
 	mu      sync.Mutex
 	runs    []runCall
@@ -110,7 +111,7 @@ func newFake(t *testing.T, found ...string) *fake {
 func (f *fake) env() inst.Env {
 	return inst.Env{
 		Home:     f.home,
-		Getenv:   func(string) string { return "" },
+		Getenv:   func(k string) string { return f.vars[k] },
 		LookPath: f.lookPath,
 		Run:      f.run,
 		GOOS:     f.goos,

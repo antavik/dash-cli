@@ -545,9 +545,9 @@ func TestUninstallDesktopRemovesEntry(t *testing.T) {
 			name: "duplicate entries", mode: 0o600,
 			initial: `{
   "mcpServers": {
-    "dash-api": {"command": "/old/one", "args": ["mcp"]},
+    "dash-api": {"command": "/old/one/dash-cli", "args": ["mcp"]},
     "appolo": {"command": "/usr/local/bin/appolo", "args": []},
-    "dash-api": {"command": "/old/two", "args": ["mcp"]}
+    "dash-api": {"command": "/old/two/dash-cli", "args": ["mcp"]}
   }
 }`,
 			want: `{
@@ -716,7 +716,7 @@ func TestUninstallDesktopTooManyDuplicates(t *testing.T) {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		b.WriteString(`"dash-api": {"command": "x", "args": []}`)
+		b.WriteString(`"dash-api": {"command": "/x/dash-cli", "args": ["mcp"]}`)
 	}
 	b.WriteString("}}")
 	writeTestFile(t, cfg, b.String(), 0o600)

@@ -76,11 +76,12 @@ Notes:
 - A Claude Code server named `dash-api` at local or project scope takes precedence over the user-scope one that `install` adds.
 - `install` looks for Claude Code and opencode on `PATH` only, so an agent you run only through a shell alias (such as Claude Code's old `~/.claude/local` install) is not found.
 - Run `install` from an installed `dash-cli`, not from `go run` or a temporary directory: the agents keep calling the path that `install` registers.
+- Run `install` and `uninstall` as yourself, not with `sudo`: both refuse to run as root on behalf of another user, since they would leave root-owned files in that user's home. Running as root in root's own home (for example in a container) works.
 
 To take it all back out, run `dash-cli uninstall` (`-y` skips the question). For each agent you pick, it:
 
-- removes the `dash-api` MCP server:
-  - Claude Code: runs `claude mcp remove -s user dash-api`. It skips this only when `.claude.json` (in `$CLAUDE_CONFIG_DIR` or your home folder) shows no such entry. dash-cli only reads that file and never writes it.
+- removes the `dash-api` MCP server, but only an entry dash-cli added: its command is a `dash-cli` binary and its arguments start with `mcp`. Any other `dash-api` entry (another server, a remote one with credentials) is left in place, and the result line names the file that holds it.
+  - Claude Code: runs `claude mcp remove -s user dash-api`. It skips this when `.claude.json` (in `$CLAUDE_CONFIG_DIR` or your home folder) shows no such entry, or an entry dash-cli did not add. dash-cli only reads that file and never writes it.
   - opencode: deletes `mcp.servers.dash-api` from `opencode.json` and `opencode.jsonc`. The rest of the file keeps its comments and formatting, except a comment written directly above the entry, which goes with it. A file you made read-only is left alone.
   - Claude Desktop: deletes `mcpServers.dash-api` from `claude_desktop_config.json`, with the same safety checks as `install`.
 - deletes the `dash-docs` skill's `SKILL.md`, and the folder if nothing else is in it. A skill uploaded to Claude Desktop has to be removed there, under Customize > Skills.

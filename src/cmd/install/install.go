@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 
 	"github.com/antavik/dash-cli/src/cmd"
@@ -35,6 +36,47 @@ var exePath = func() (string, error) {
 		return "", fmt.Errorf("dash-cli path: %w", err)
 	}
 	return inst.ExePath(exe, exec.LookPath, os.TempDir())
+}
+
+// geteuid returns the process's effective user ID. Tests replace it.
+var geteuid = os.Geteuid
+
+// homeOwner returns the uid owning the directory home. It uses os.Stat, which
+// follows symlinks: what matters is who owns the directory the agents' files
+// are written into, not a symlink pointing at it. Tests replace it.
+var homeOwner = func(home string) (uid int, err error) {
+	info, err := os.Stat(home)
+	if err != nil {
+		return 0, fmt.Errorf("home directory owner: %w", err)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, fmt.Errorf("home directory owner: no owner for %s", home)
+	}
+	return int(st.Uid), nil
+}
+
+// refuseSudo fails when the process runs as root on behalf of a user: under
+// sudo (SUDO_UID set), or as root in a home directory root does not own
+// (e.g. su keeping HOME). Configuring that user's agents as root would leave
+// root-owned files in their home and follow its symlinks as root. Root in its
+// own home (e.g. a container) may go on. verb names the command.
+func refuseSudo(env inst.Env, verb string) error {
+	if geteuid() != 0 {
+		return nil
+	}
+	refuse := fmt.Errorf("%w: do not run with sudo: run dash-cli %s as the user whose agents you configure", cmd.ErrUsage, verb)
+	if env.Getenv("SUDO_UID") != "" {
+		return refuse
+	}
+	uid, err := homeOwner(env.Home)
+	if err != nil {
+		return fmt.Errorf("running as root: %w", err)
+	}
+	if uid != 0 {
+		return refuse
+	}
+	return nil
 }
 
 // question asks which of the found agents to install into.
@@ -71,6 +113,9 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 	}
 	env, err := newEnv()
 	if err != nil {
+		return err
+	}
+	if err := refuseSudo(env, "install"); err != nil {
 		return err
 	}
 	env.Exe, err = exePath()

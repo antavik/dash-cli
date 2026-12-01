@@ -588,3 +588,62 @@ func TestUninstallBadTimeout(t *testing.T) {
 		})
 	}
 }
+
+// TestUninstallForeignEntryKept checks a dash-api entry dash-cli did not add
+// is left in place and reported as such, for each agent, without failing the
+// action.
+func TestUninstallForeignEntryKept(t *testing.T) {
+	const (
+		claudeForeign   = `{"mcpServers":{"dash-api":{"type":"stdio","command":"uvx","args":["dash-mcp-server"]}}}`
+		opencodeForeign = `{"mcp":{"servers":{"dash-api":{"type":"remote","url":"https://mcp.example.com/dash","headers":{"Authorization":"Bearer SECRET"}}}}}`
+		desktopForeign  = `{"mcpServers":{"dash-api":{"command":"npx","args":["some-other-dash-api"],"env":{"API_KEY":"SECRET"}}}}`
+	)
+	f := newFake(t, "claude", "opencode")
+	f.addDesktop(t)
+	writeFile(t, f.claudeJSON(), claudeForeign)
+	writeFile(t, f.opencodeJSON(), opencodeForeign)
+	writeFile(t, f.desktopJSON(), desktopForeign)
+	useUninstall(t, f)
+
+	out, err := runUninstall(t, []string{"-y"}, validConfig(), failReader{t})
+	if err != nil {
+		t.Fatalf("uninstall error = %v, want nil: a foreign entry is not a failure\nstdout:\n%s", err, out)
+	}
+
+	for _, a := range []struct{ name, path string }{
+		{"Claude Code", f.claudeJSON()},
+		{"Claude Desktop", f.desktopJSON()},
+		{"opencode", f.opencodeJSON()},
+	} {
+		line := ""
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, a.name+": ") {
+				line = l
+			}
+		}
+		if line == "" {
+			t.Errorf("stdout has no %s result line\nstdout:\n%s", a.name, out)
+			continue
+		}
+		for _, want := range []string{"not added by dash-cli", a.path} {
+			if !strings.Contains(line, want) {
+				t.Errorf("%s line = %q, want it to contain %q", a.name, line, want)
+			}
+		}
+		if strings.Contains(line, `"dash-api" removed`) || strings.Contains(line, `"dash-api" not found`) {
+			t.Errorf("%s line = %q, want it to say the entry was left in place", a.name, line)
+		}
+	}
+	if got := f.mcpRemoves("claude"); len(got) != 0 {
+		t.Errorf("claude removes = %q, want none for a foreign entry", got)
+	}
+	for path, want := range map[string]string{
+		f.claudeJSON():   claudeForeign,
+		f.opencodeJSON(): opencodeForeign,
+		f.desktopJSON():  desktopForeign,
+	} {
+		if got := readFile(t, path); got != want {
+			t.Errorf("%s changed:\n got: %s\nwant: %s", path, got, want)
+		}
+	}
+}

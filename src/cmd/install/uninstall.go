@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/antavik/dash-cli/src/cmd"
 	"github.com/antavik/dash-cli/src/internal/config"
@@ -49,6 +50,9 @@ func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) erro
 	if err != nil {
 		return err
 	}
+	if err := refuseSudo(env, "uninstall"); err != nil {
+		return err
+	}
 	env.Run = withTimeout(env.Run, cfg)
 
 	found, missing := detect(ctx, env)
@@ -79,7 +83,9 @@ func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) erro
 }
 
 // removeLine describes both steps of r, e.g.
-// `opencode: MCP server "dash-api" removed; skill not found`.
+// `opencode: MCP server "dash-api" removed; skill not found`. A dash-api entry
+// dash-cli did not add is reported as left in place, with its config file(s):
+// `MCP server "dash-api" left in place in /path/opencode.json: not added by dash-cli`.
 func removeLine(r inst.UninstallResult) string {
 	var mcp string
 	switch {
@@ -89,8 +95,17 @@ func removeLine(r inst.UninstallResult) string {
 		mcp = "MCP server failed: " + r.MCPErr.Error()
 	case r.MCPRemoved:
 		mcp = fmt.Sprintf("MCP server %q removed", inst.ServerName)
-	default:
+	case len(r.MCPForeign) == 0:
 		mcp = fmt.Sprintf("MCP server %q not found", inst.ServerName)
+	}
+	if len(r.MCPForeign) > 0 {
+		kept := fmt.Sprintf("MCP server %q left in place in %s: not added by dash-cli",
+			inst.ServerName, strings.Join(r.MCPForeign, ", "))
+		if mcp == "" {
+			mcp = kept
+		} else {
+			mcp += "; " + kept
+		}
 	}
 	var skill string
 	switch {
