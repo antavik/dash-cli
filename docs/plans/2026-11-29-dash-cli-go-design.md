@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.5** (auto-setup opt-in; Setapp handling as Python, without stray writes, decided per bundle; see §6.1) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.6** (a single-entry cache of the converted page Markdown in `LoadPage`; see §10.1 and §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -615,7 +615,7 @@ Run "dash-cli help <command>" for command details.
    - `offset ≥ len` → empty content and `truncated=false`. A negative offset is rejected earlier by the Service; `Paginate` itself returns a plain error for it.
    - `maxBytes < 1` is a plain error too. The Service never passes one: `LoadPage` rejects a `load_url` whose envelope uses up the page budget (§11).
 
-   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call re-fetches and re-converts the page; the server keeps no paging state.
+   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call still re-fetches the page, after discovery (the user's discovery-first decision); the fetched body is the freshness check. To spare an agent paging through a long page one full conversion per chunk, the Service keeps a single-entry cache of the converted Markdown (`dash/pagecache.go`), keyed by the checked URL plus the anchor and validated by a `maphash` digest and the length of the fetched body, so a changed page is converted again. The entry is set only when more chunks follow and cleared after the last chunk; a failed conversion caches nothing, and a failed fetch never serves the entry. At worst it holds one page's Markdown. There is no other paging state.
 
 ### 10.2 `load_url` policy (`dash/urlpolicy.go`, security-critical)
 
@@ -896,3 +896,8 @@ The order is strict: M0 → M1 → M2 → M3 → M4. If a spike result or a revi
 - **Smaller findings:** the health identity is `status == "ok"` (§6.1); Dash picks up the prefs write live (Q5); `status.json` outlives Dash; Dash returns one result more than `max_results`, so the client clips (§7.1, §8.4); `enable_fts` on an unsupported docset is a 400 with its own hint (Q10, §7.2); Dash resolves no dot segments (Q9); the SDK facts hold (Q4).
 - **Test fake:** serves API and pages on one port (§14.2).
 - **`check` review of v7.3 (NEEDS WORK, all applied):** the §6.2 re-run now keys on `Kind == Unavailable`, and a page dial error is `Failed`, so it can't trigger it; page failures clear the health entry like any other. `Client.do` is the one sender, so pages keep the body limit and `classify`. `Check` normalizes `localhost`, never copies `u.Host`, and range-checks the port. §10.2 and §13 state the residual risk in full (query string, response returned, port probing, no identity on the doc port). 404 rows match on body text; a page 501 gets the policy hint. Q9 re-probed against a real page. The user kept discovery before page fetches after seeing that Python skips it; §8.4 and §10.2 record the consequences.
+
+### v7.5 → v7.6 (M4: page conversion cache)
+- **Reading a page in chunks converted it once per chunk.** `LoadPage` re-parsed and re-converted the whole page on every call and kept only the requested chunk: 5 chunks of the benchmark page cost about 80 ms, 100 MB and 1.9M allocations.
+- **A single-entry cache of the converted Markdown (§10.1).** The key is the checked URL plus the anchor, so two sections of one page don't share an entry; a `maphash` digest and the length of the fetched body validate it. It is set only when more chunks follow and cleared after the last one, so it holds at most one page's Markdown and nothing once a read is done. The same 5 chunks now cost about 17 ms, 21 MB and 0.37M allocations.
+- **Every call still runs discovery and fetches the page** (the user's discovery-first decision). The cache saves the conversion, never the request: a page that changed is converted again, and a page that is gone fails with the stale-URL hint instead of being served from the cache.

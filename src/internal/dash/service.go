@@ -55,6 +55,11 @@ type Service struct {
 	// are never nil.
 	opts   Options
 	budget int // tokens per copy of a result; tests may lower it
+	// pages caches the Markdown of the page being read in chunks; markdown
+	// converts a fetched page body, cut to the anchor's section. markdown
+	// is pageMarkdown; tests replace it to count or fail conversions.
+	pages    *pageCache
+	markdown func(body []byte, anchor string) (string, error)
 	// override is the client for Options.BaseURL; nil in discovery mode.
 	override *dashapi.Client
 	// sem (capacity 1) runs one discovery cycle at a time. A caller takes
@@ -90,9 +95,11 @@ func New(opts Options) (*Service, error) {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
 	s := &Service{
-		opts:   opts,
-		budget: perCopyBudget,
-		sem:    make(chan struct{}, 1),
+		opts:     opts,
+		budget:   perCopyBudget,
+		pages:    newPageCache(),
+		markdown: pageMarkdown,
+		sem:      make(chan struct{}, 1),
 	}
 	if opts.BaseURL != "" {
 		base, err := parseBaseURL(opts.BaseURL)

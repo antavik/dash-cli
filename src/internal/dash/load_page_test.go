@@ -1,11 +1,15 @@
 package dash
 
 import (
+	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -332,22 +336,42 @@ func TestLoadPageFragment(t *testing.T) {
 	}
 }
 
-// pageStub serves body as a 200 text/html page for path and passes every
-// other request on to rt. It stands in for a doc server page with control
-// characters, which no captured fixture has.
+// pageStub serves body as a text/html page for path and passes every other
+// request on to rt. It stands in for a doc server page with control
+// characters, which no captured fixture has, and for a page that changes or
+// goes away between calls: a test may set body and status between LoadPage
+// calls. status 0 means 200. It counts the requests for path.
 type pageStub struct {
-	rt   http.RoundTripper
-	path string
-	body string
+	rt     http.RoundTripper
+	path   string
+	body   string
+	status int
+
+	mu   sync.Mutex
+	hits int
+}
+
+// Hits returns the number of requests for path so far.
+func (p *pageStub) Hits() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.hits
 }
 
 func (p *pageStub) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Path != p.path {
 		return p.rt.RoundTrip(r)
 	}
+	p.mu.Lock()
+	p.hits++
+	p.mu.Unlock()
+	status := p.status
+	if status == 0 {
+		status = http.StatusOK
+	}
 	return &http.Response{
-		StatusCode:    http.StatusOK,
-		Status:        "200 OK",
+		StatusCode:    status,
+		Status:        strconv.Itoa(status) + " " + http.StatusText(status),
 		Proto:         "HTTP/1.1",
 		ProtoMajor:    1,
 		ProtoMinor:    1,
@@ -460,6 +484,353 @@ func TestLoadPageCanceled(t *testing.T) {
 		requireCanceled(t, err)
 		if out.Error != nil {
 			t.Errorf("Error = %q, want nil on cancellation", *out.Error)
+		}
+	})
+}
+
+// The page cache tests below (design §11) read a page in chunks through one
+// Service and count the conversions LoadPage runs through s.markdown.
+
+// countConversions wraps s.markdown and returns the number of conversions
+// run through it so far. LoadPage returns only after s.markdown does, and
+// the test reads the counter only between calls, so a plain counter is
+// enough.
+func countConversions(s *Service) *int {
+	n := new(int)
+	convert := s.markdown
+	s.markdown = func(body []byte, anchor string) (string, error) {
+		*n++
+		return convert(body, anchor)
+	}
+	return n
+}
+
+// pageRequests is the number of requests for path the fake received.
+func pageRequests(f *fakeDash, path string) int {
+	n := 0
+	for _, r := range f.tr.Requests() {
+		if r.Path == path {
+			n++
+		}
+	}
+	return n
+}
+
+// stubPagePath is the path pageStub serves in the cache tests.
+const stubPagePath = "/Dash/stub/page.html"
+
+// stubPageHTML is a page of n paragraphs that all repeat word. Pages built
+// with words of equal length have equal lengths, so only the digest of the
+// body tells them apart.
+func stubPageHTML(n int, word string) string {
+	var b strings.Builder
+	b.WriteString("<html><body>")
+	for i := range n {
+		fmt.Fprintf(&b, "<p>Paragraph %03d: %s %s %s.</p>", i, word, word, word)
+	}
+	b.WriteString("</body></html>")
+	return b.String()
+}
+
+// smallChunks sets s.budget so loadURL is read in chunks of at most 100
+// bytes.
+func smallChunks(s *Service, loadURL string) {
+	s.budget = pageEnvelope(loadURL) + 25
+}
+
+// TestLoadPageCacheConvertsOnce reads every chunk of the big page through
+// one Service: the page is converted once, yet every call still sends the
+// page request (the fetched body is the freshness check), and the chunks
+// join to the whole Markdown. After the last chunk the cache is empty, so a
+// new read of chunk 0 converts again.
+func TestLoadPageCacheConvertsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		loadURL := docURL(bigPath)
+
+		whole := newService(t, f.overrideOptions(t))
+		whole.budget = 1 << 20
+		full, err := whole.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("LoadPage with a large budget: %v", err)
+		}
+
+		s := newService(t, f.overrideOptions(t))
+		conversions := countConversions(s)
+		var joined strings.Builder
+		chunks := 0
+		for offset := 0; ; {
+			before := pageRequests(f, bigPath)
+			out, err := s.LoadPage(t.Context(), loadURL, offset)
+			if err != nil {
+				t.Fatalf("LoadPage(offset %d): %v", offset, err)
+			}
+			if n := pageRequests(f, bigPath) - before; n != 1 {
+				t.Errorf("chunk %d: %d page requests, want 1 per call", chunks, n)
+			}
+			chunks++
+			if chunks > 100 {
+				t.Fatal("more than 100 chunks: NextOffset does not advance")
+			}
+			joined.WriteString(out.Content)
+			if out.NextOffset == nil {
+				break
+			}
+			offset = *out.NextOffset
+		}
+		if chunks < 2 {
+			t.Fatalf("%d chunk(s), want the big page split", chunks)
+		}
+		if *conversions != 1 {
+			t.Errorf("%d conversions for %d chunks, want 1", *conversions, chunks)
+		}
+		if joined.String() != full.Content {
+			t.Errorf("joined chunks (%d bytes) differ from the whole Markdown (%d bytes)", joined.Len(), len(full.Content))
+		}
+
+		before := pageRequests(f, bigPath)
+		out, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("LoadPage(offset 0) after the last chunk: %v", err)
+		}
+		if *conversions != 2 {
+			t.Errorf("chunk 0 after the last chunk: %d conversions in all, want 2 (the cache is cleared after the last chunk)", *conversions)
+		}
+		if n := pageRequests(f, bigPath) - before; n != 1 {
+			t.Errorf("chunk 0 after the last chunk: %d page requests, want 1", n)
+		}
+		if out.Content == "" || !strings.HasPrefix(full.Content, out.Content) {
+			t.Errorf("chunk 0 after the last chunk (%d bytes) is not a prefix of the whole Markdown", len(out.Content))
+		}
+	})
+}
+
+// TestLoadPageCacheSingleChunk checks that a page read in one chunk is never
+// cached: two reads convert twice and both send the page request.
+func TestLoadPageCacheSingleChunk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		s := newService(t, f.overrideOptions(t))
+		conversions := countConversions(s)
+		loadURL := docURL(bigPath + "#s5")
+
+		first, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("first call: %v", err)
+		}
+		if first.NextOffset != nil {
+			t.Fatalf("section 5 is more than one chunk: the test needs a single-chunk page")
+		}
+		second, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("second call: %v", err)
+		}
+		if *conversions != 2 {
+			t.Errorf("%d conversions for two single-chunk reads, want 2", *conversions)
+		}
+		if n := pageRequests(f, bigPath); n != 2 {
+			t.Errorf("%d page requests, want 2", n)
+		}
+		if second.Content != first.Content {
+			t.Errorf("second read differs from the first:\n%q\n%q", second.Content, first.Content)
+		}
+	})
+}
+
+// TestLoadPageCacheBodyChanged checks that a page that changed between two
+// chunks is converted again: the body has the same length, so only its
+// digest tells it from the cached one, and the second chunk comes from the
+// new body.
+func TestLoadPageCacheBodyChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		loadURL := docURL(stubPagePath)
+		oldBody, newBody := stubPageHTML(40, "alpha"), stubPageHTML(40, "gamma")
+		if len(oldBody) != len(newBody) {
+			t.Fatalf("bodies differ in length (%d, %d): the test needs equal lengths", len(oldBody), len(newBody))
+		}
+
+		stub := &pageStub{rt: f.tr, path: stubPagePath, body: oldBody}
+		opts := f.overrideOptions(t)
+		opts.Transport = stub
+		s := newService(t, opts)
+		smallChunks(s, loadURL)
+		conversions := countConversions(s)
+
+		first, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("chunk 0: %v", err)
+		}
+		if first.NextOffset == nil {
+			t.Fatal("chunk 0 has no NextOffset: the test needs a page of several chunks")
+		}
+		if !strings.Contains(first.Content, "alpha") {
+			t.Fatalf("chunk 0 lacks the old body's word:\n%s", first.Content)
+		}
+
+		stub.body = newBody
+		second, err := s.LoadPage(t.Context(), loadURL, *first.NextOffset)
+		if err != nil {
+			t.Fatalf("chunk at offset %d: %v", *first.NextOffset, err)
+		}
+		if *conversions != 2 {
+			t.Errorf("%d conversions, want 2 (the body changed)", *conversions)
+		}
+		if stub.Hits() != 2 {
+			t.Errorf("%d page requests, want 2", stub.Hits())
+		}
+		if strings.Contains(second.Content, "alpha") || !strings.Contains(second.Content, "gamma") {
+			t.Errorf("second chunk does not come from the new body:\n%s", second.Content)
+		}
+
+		refOpts := f.overrideOptions(t)
+		refOpts.Transport = &pageStub{rt: f.tr, path: stubPagePath, body: newBody}
+		ref := newService(t, refOpts)
+		smallChunks(ref, loadURL)
+		want, err := ref.LoadPage(t.Context(), loadURL, *first.NextOffset)
+		if err != nil {
+			t.Fatalf("reference LoadPage on the new body: %v", err)
+		}
+		if second.Content != want.Content {
+			t.Errorf("second chunk = %q, want the new body's chunk %q", second.Content, want.Content)
+		}
+		if (second.NextOffset == nil) != (want.NextOffset == nil) ||
+			(second.NextOffset != nil && *second.NextOffset != *want.NextOffset) {
+			t.Errorf("second chunk NextOffset = %v, want the new body's %v", second.NextOffset, want.NextOffset)
+		}
+	})
+}
+
+// TestLoadPageCacheFragments checks that two fragments of one page do not
+// share an entry: with section 5 cached mid-way, chunk 0 of section 6 is
+// converted from section 6.
+func TestLoadPageCacheFragments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		s := newService(t, f.overrideOptions(t))
+		urlA, urlB := docURL(bigPath+"#s5"), docURL(bigPath+"#s6")
+		if pageEnvelope(urlA) != pageEnvelope(urlB) {
+			t.Fatalf("envelopes differ (%d, %d): the URLs must be the same length", pageEnvelope(urlA), pageEnvelope(urlB))
+		}
+		smallChunks(s, urlA)
+		conversions := countConversions(s)
+
+		a, err := s.LoadPage(t.Context(), urlA, 0)
+		if err != nil {
+			t.Fatalf("chunk 0 of #s5: %v", err)
+		}
+		if a.NextOffset == nil {
+			t.Fatal("section 5 fits one chunk: the test needs it split")
+		}
+		if !strings.Contains(a.Content, "Section 5") {
+			t.Fatalf("chunk 0 of #s5 lacks its heading:\n%s", a.Content)
+		}
+
+		b, err := s.LoadPage(t.Context(), urlB, 0)
+		if err != nil {
+			t.Fatalf("chunk 0 of #s6: %v", err)
+		}
+		if *conversions != 2 {
+			t.Errorf("%d conversions, want 2 (one per fragment)", *conversions)
+		}
+		if !strings.Contains(b.Content, "Section 6") || strings.Contains(b.Content, "Section 5") {
+			t.Errorf("chunk 0 of #s6 is not section 6:\n%s", b.Content)
+		}
+	})
+}
+
+// TestLoadPageCacheStale checks that a cached page is never served without a
+// successful fetch: when the page is gone (404) by the second chunk, LoadPage
+// fails with the stale-URL hint instead of returning cached content.
+func TestLoadPageCacheStale(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		loadURL := docURL(stubPagePath)
+		stub := &pageStub{rt: f.tr, path: stubPagePath, body: stubPageHTML(40, "alpha")}
+		opts := f.overrideOptions(t)
+		opts.Transport = stub
+		s := newService(t, opts)
+		smallChunks(s, loadURL)
+
+		first, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("chunk 0: %v", err)
+		}
+		if first.NextOffset == nil {
+			t.Fatal("chunk 0 has no NextOffset: the test needs a page of several chunks")
+		}
+
+		stub.status = http.StatusNotFound
+		stub.body = "<html><body><h1>HTTP Error 404: Not Found</h1></body></html>"
+		out, err := s.LoadPage(t.Context(), loadURL, *first.NextOffset)
+		requireDashError(t, err, dashapi.Failed, dashapi.HintStaleURL)
+		requirePageFailed(t, out, err, loadURL)
+		if stub.Hits() != 2 {
+			t.Errorf("%d page requests, want 2", stub.Hits())
+		}
+	})
+}
+
+// TestLoadPageMarkdownError checks that a failed conversion keeps today's
+// error contract (Failed, an internal error message, an Error log record)
+// and caches nothing: the next call converts again, and from then on the
+// cache works.
+func TestLoadPageMarkdownError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		var logs logCapture
+		opts := f.overrideOptions(t)
+		opts.Logger = logs.logger()
+		s := newService(t, opts)
+		loadURL := docURL(bigPath)
+
+		conversions := 0
+		convert := s.markdown
+		s.markdown = func(body []byte, anchor string) (string, error) {
+			conversions++
+			if conversions == 1 {
+				return "", errors.New("converter exploded")
+			}
+			return convert(body, anchor)
+		}
+
+		out, err := s.LoadPage(t.Context(), loadURL, 0)
+		msg := requireDashError(t, err, dashapi.Failed, "")
+		if !strings.HasPrefix(msg, "internal error: ") || !strings.Contains(msg, "converter exploded") {
+			t.Errorf("Msg = %q, want an internal error naming the conversion error", msg)
+		}
+		requirePageFailed(t, out, err, loadURL)
+		var errRecords []logRecord
+		for _, r := range logs.withAttrs("op", "error") {
+			if r.level == slog.LevelError {
+				errRecords = append(errRecords, r)
+			}
+		}
+		if len(errRecords) != 1 {
+			t.Fatalf("%d Error records with op and error, want 1: %+v", len(errRecords), logs.Records())
+		}
+		if op := errRecords[0].attrs["op"].String(); op != "load_page" {
+			t.Errorf("op = %q, want load_page", op)
+		}
+		if e := errRecords[0].attrs["error"].String(); !strings.Contains(e, "converter exploded") {
+			t.Errorf("error attr = %q, want it to name the conversion error", e)
+		}
+
+		first, err := s.LoadPage(t.Context(), loadURL, 0)
+		if err != nil {
+			t.Fatalf("chunk 0 after the failed conversion: %v", err)
+		}
+		if conversions != 2 {
+			t.Errorf("%d conversions after the retry, want 2 (the failure cached nothing)", conversions)
+		}
+		if first.NextOffset == nil {
+			t.Fatal("chunk 0 has no NextOffset: the test needs a page of several chunks")
+		}
+		if _, err := s.LoadPage(t.Context(), loadURL, *first.NextOffset); err != nil {
+			t.Fatalf("chunk at offset %d: %v", *first.NextOffset, err)
+		}
+		if conversions != 2 {
+			t.Errorf("%d conversions after chunk 1, want 2 (served from the cache)", conversions)
 		}
 	})
 }
