@@ -371,7 +371,7 @@ Adding a Dash endpoint means adding one file here, one fixture in `dashapitest/t
 
 | Trigger | Kind | Exit | Hint |
 |---|---|---|---|
-| blank query or identifier, `max_results` ∉ [1,1000], offset < 0, arguments that don't decode, invalid `format` param | InvalidInput | 2 | none; the message states the rule |
+| blank query or identifier, `max_results` ∉ [1,1000], offset < 0, arguments over 64 KiB or that don't decode, invalid `format` param | InvalidInput | 2 | none; the message states the rule |
 | `load_url` rejected by the policy | InvalidInput | 2 | "Use a load_url returned by a search (`search_documentation` / `dash-cli search`)." |
 | discovery failed, latch tripped, dial error on an API request (every op except `page`), `open` failed, opt-outs prevented setup | Unavailable | 3 | "Enable Dash → Settings → Integration (restart Dash if just enabled). Is Dash installed? Run with `-v` to see discovery steps." |
 | `UnsupportedRunner` (not macOS) | Unavailable | 3 | "Set -api-url / DASH_API_URL to a reachable Dash API." |
@@ -451,7 +451,7 @@ func handle[In any, O interface{ WithError(*dashapi.Error) O }](cfg Config, call
 
 `handle` does the same steps for every tool:
 1. Treat missing or `null` arguments as `{}`.
-2. Decode the arguments with `encoding/json`, once for `format` and once into `In`. Unknown keys are ignored. A decode failure (wrong type, `50.5` for an int, non-object arguments) is `InvalidInput`.
+2. Reject arguments over 64 KiB before parsing, then decode them with `encoding/json/v2`, once for `format` and once into `In`. Keys match exactly (no case folding), a repeated key and invalid UTF-8 are rejected, and unknown keys are ignored (A-102: v1's case-insensitive, last-duplicate-wins decoding let `{"identifier":"a","IDENTIFIER":"b"}` act on `b`). A decode failure (oversized, wrong type, `50.5` for an int, non-object arguments, duplicate key) is `InvalidInput`.
 3. Resolve the format: the `format` param if set (`json`, `markdown` or `md`, case-insensitive; `""` means unset), else `cfg.DefaultFormat`. An invalid value is `InvalidInput`, rendered as JSON, with no Service call.
 4. Call the Service. Missing required params arrive as zero values and fail the Service's blank checks.
 5. Build the result explicitly:

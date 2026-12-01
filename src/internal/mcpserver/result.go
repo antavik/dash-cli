@@ -3,11 +3,14 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
 	"runtime/debug"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -18,6 +21,10 @@ import (
 // msgInternal is the error text of a call that panicked. The panic value
 // goes to the log only: it may carry internal detail.
 const msgInternal = "internal error"
+
+// maxArguments caps the size in bytes of a call's wire arguments: no tool
+// argument comes near it, and decoding never sees more.
+const maxArguments = 64 << 10
 
 // withError is the constraint on every Out type: WithError returns a copy
 // carrying the error, so that a failure keeps the full shape.
@@ -71,20 +78,25 @@ func handle[In any, O withError[O]](cfg Config, call func(context.Context, In) (
 	}
 }
 
-// decode reads the wire arguments: missing or null means {}. It decodes
-// them once for format and once into In, ignoring unknown keys, and
-// resolves the format against def. On failure the format is the one to
-// render the error in: JSON when format itself is bad, else the resolved
-// format.
+// decode reads the wire arguments: more than maxArguments bytes fail before
+// any parsing, missing or null means {}. It decodes them with
+// encoding/json/v2, once for format and once into In: member names match
+// the json tags exactly (no case folding), a repeated name or invalid UTF-8
+// fails, and unknown names are ignored. It resolves the format against def.
+// On failure the format is the one to render the error in: JSON when the
+// arguments or format are bad, else the resolved format.
 func decode[In any](args json.RawMessage, def render.Format) (In, render.Format, *dashapi.Error) {
 	var in In
+	if len(args) > maxArguments {
+		return in, render.FormatJSON, &dashapi.Error{Kind: dashapi.InvalidInput, Msg: "Invalid arguments: larger than 64 KiB."}
+	}
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
 	}
 	var f struct {
 		Format string `json:"format"`
 	}
-	if err := json.Unmarshal(args, &f); err != nil {
+	if err := jsonv2.Unmarshal(args, &f); err != nil {
 		return in, render.FormatJSON, argumentError(err)
 	}
 	format, set, err := render.ParseFormat(f.Format)
@@ -94,25 +106,56 @@ func decode[In any](args json.RawMessage, def render.Format) (In, render.Format,
 	if !set {
 		format = def
 	}
-	if err := json.Unmarshal(args, &in); err != nil {
-		return in, format, argumentError(err)
+	if err := jsonv2.Unmarshal(args, &in); err != nil {
+		var zero In // in may be partly filled
+		return zero, format, argumentError(err)
 	}
 	return in, format, nil
 }
 
 // argumentError turns a decode failure into InvalidInput with a message in
-// JSON terms rather than Go's.
+// JSON terms rather than Go's. A value of the wrong JSON type names the
+// member and both types ("Arguments must be a JSON object." at the top
+// level); anything else, such as bad syntax or a repeated member name,
+// carries the decoder's text.
 func argumentError(err error) *dashapi.Error {
 	msg := "Invalid arguments: " + dashapi.Printable(err.Error()) + "."
-	var te *json.UnmarshalTypeError
-	if errors.As(err, &te) {
-		if te.Field == "" {
-			msg = "Arguments must be a JSON object."
-		} else {
-			msg = fmt.Sprintf("Invalid argument %q: got %s, want %s.", dashapi.Printable(te.Field), dashapi.Printable(te.Value), jsonType(te.Type))
+	var se *jsonv2.SemanticError
+	if errors.As(err, &se) {
+		if got := jsonKind(se); got != "" {
+			if se.JSONPointer == "" {
+				msg = "Arguments must be a JSON object."
+			} else {
+				field := strings.TrimPrefix(string(se.JSONPointer), "/")
+				msg = fmt.Sprintf("Invalid argument %q: got %s, want %s.", dashapi.Printable(field), dashapi.Printable(got), jsonType(se.GoType))
+			}
 		}
 	}
 	return &dashapi.Error{Kind: dashapi.InvalidInput, Msg: msg, Err: err}
+}
+
+// jsonKind names the JSON value se could not decode as v1's
+// UnmarshalTypeError.Value did: the type, followed for a number by its
+// literal when that is known ("number 1.5" into an int). It is "" when the
+// kind is unknown.
+func jsonKind(se *jsonv2.SemanticError) string {
+	switch se.JSONKind {
+	case jsontext.KindString:
+		return "string"
+	case jsontext.KindNumber:
+		if len(se.JSONValue) > 0 {
+			return "number " + string(se.JSONValue)
+		}
+		return "number"
+	case jsontext.KindTrue, jsontext.KindFalse:
+		return "bool"
+	case jsontext.KindBeginObject:
+		return "object"
+	case jsontext.KindBeginArray:
+		return "array"
+	default:
+		return ""
+	}
 }
 
 // jsonType names the JSON type a Go type decodes from. It covers the kinds
