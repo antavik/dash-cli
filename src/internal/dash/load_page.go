@@ -3,6 +3,7 @@ package dash
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -11,6 +12,10 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 	"github.com/antavik/dash-cli/src/internal/page"
 )
+
+// msgTooComplex is the error of a page the converter refuses as too
+// costly to convert (page.ErrTooComplex).
+const msgTooComplex = "The page is too complex to convert to Markdown."
 
 // LoadPage loads the documentation page loadURL points to, cut to the
 // section its fragment names, as Markdown, from rune offset on. LoadURL
@@ -83,8 +88,13 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 	// outside withDash, and leaves the health cache alone. withDash has
 	// already logged status=ok for the request, so the failure gets its own
 	// Error record, with no duration or status attr. A failed conversion
-	// caches nothing.
+	// caches nothing. The exception is a page the converter's guard refuses
+	// (page.ErrTooComplex, A-102): not a bug but a hostile or pathological
+	// page, reported with a fixed message.
 	if err := convErr; err != nil {
+		if errors.Is(err, page.ErrTooComplex) {
+			err = &dashapi.Error{Kind: dashapi.Failed, Msg: msgTooComplex, Err: err}
+		}
 		err = s.contract(ctx, err)
 		s.opts.Logger.LogAttrs(ctx, slog.LevelError, "page conversion failed",
 			slog.String("op", "load_page"),

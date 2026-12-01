@@ -916,3 +916,38 @@ func TestLoadPageLoadURLPrintable(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadPageTooComplex checks that a page the converter would take
+// quadratic time or unbounded memory on (A-102) fails as Failed with a
+// fixed message instead of "internal error", and that nothing is cached:
+// the next call converts again.
+func TestLoadPageTooComplex(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeDash(t, nil)
+		s := newService(t, f.overrideOptions(t))
+		loadURL := docURL(bigPath)
+
+		// The fetched body is replaced by a hostile page, run through the
+		// real conversion so the page guard and its error take part.
+		hostile := []byte("<p>" + strings.Repeat("[", 128<<10) + "</p>")
+		conversions := 0
+		s.markdown = func(_ []byte, anchor string) (string, error) {
+			conversions++
+			return pageMarkdown(hostile, anchor)
+		}
+
+		out, err := s.LoadPage(t.Context(), loadURL, 0)
+		msg := requireDashError(t, err, dashapi.Failed, "")
+		if msg != "The page is too complex to convert to Markdown." {
+			t.Errorf("Msg = %q, want the fixed too-complex message", msg)
+		}
+		requirePageFailed(t, out, err, loadURL)
+
+		if _, err := s.LoadPage(t.Context(), loadURL, 0); err == nil {
+			t.Fatal("second call succeeded, want the same failure")
+		}
+		if conversions != 2 {
+			t.Errorf("conversions = %d, want 2 (a failed conversion is not cached)", conversions)
+		}
+	})
+}

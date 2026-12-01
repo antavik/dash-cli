@@ -115,9 +115,17 @@ func printVersion(_ context.Context, _ config.Config, stdio cmd.IO) error {
 // run calls action with the process's streams and a context that ends on
 // SIGINT or SIGTERM. The context has no deadline: -timeout bounds each
 // operation, not the process, so an MCP session can run for hours.
+//
+// The first signal cancels the context; after it the default handling is
+// restored, so a second SIGINT or SIGTERM ends the process even if the
+// action is stuck in work that doesn't watch the context.
 func run(cfg config.Config, action cmd.Action) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	cfg.Version = version
 	return action(ctx, cfg, cmd.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 }
