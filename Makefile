@@ -86,6 +86,9 @@ fmt: ## Format the code
 fuzz: ## Fuzz the load_url policy for 60 s
 	go test ./src/internal/dash -run '^$$' -fuzz FuzzCheck -fuzztime 60s
 
+# --numeric-owner keeps the builder's user and group names out of the archives
+# (bsdtar and GNU tar both accept it); --no-xattrs and COPYFILE_DISABLE keep
+# macOS metadata out.
 dist: ## Build release archives and checksums.txt into dist/
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
@@ -97,7 +100,7 @@ dist: ## Build release archives and checksums.txt into dist/
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(RELEASE_FLAGS) \
 			-o $(DIST)/$$name/$(BINARY) $(PKG); \
 		cp LICENSE README.md $(DIST)/$$name/; \
-		COPYFILE_DISABLE=1 tar --no-xattrs -C $(DIST) -czf $(DIST)/$$name.tar.gz $$name; \
+		COPYFILE_DISABLE=1 tar --no-xattrs --numeric-owner -C $(DIST) -czf $(DIST)/$$name.tar.gz $$name; \
 		rm -rf $(DIST)/$$name; \
 	done
 	cd $(DIST) && $(SHA256) *.tar.gz > checksums.txt

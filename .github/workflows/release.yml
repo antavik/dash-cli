@@ -18,7 +18,9 @@ on:
 permissions:
   contents: read
 
-# Serialize releases: never cancel an in-flight release, queue instead.
+# Serialize releases. GitHub keeps at most one pending run per group: a new
+# run replaces (cancels) an older run that is still pending, while a run that
+# is already in progress is never cancelled, even with cancel-in-progress off.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -27,13 +29,19 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      # No Go cache in either job of this workflow: the checks job runs
+      # third-party code (linters, scanners, dependency tests), and a cache it
+      # could write must never be restored into the release build (cache
+      # poisoning). check-latest picks the newest patch of go.mod's Go version.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
+          cache: false
+          check-latest: true
 
       - name: Lint, test and security checks
         run: make check
@@ -46,7 +54,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.tag.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
@@ -92,16 +100,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Artifact attestations: id-token mints the Sigstore signing identity,
+      # attestations stores the result.
+      id-token: write
+      attestations: write
     steps:
       # gh publishes with GH_TOKEN, so the build steps need no stored token.
-      - uses: actions/checkout@v4
+      # Build the commit this run was triggered for. The tag job tagged HEAD,
+      # which is github.sha, so this is the tagged commit; checking out the
+      # SHA rather than the tag name means a tag moved in between can't swap
+      # the source. "gh release create --verify-tag" below still requires the
+      # tag to exist.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ needs.tag.outputs.tag_name }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      # No cache and the latest patch release, as in the checks job.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
+          cache: false
+          check-latest: true
 
       - name: Preflight required tools
         run: |
@@ -110,23 +130,46 @@ jobs:
             command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }
           done
 
-      - name: Build release archives for all platforms
-        env:
-          TAG: ${{ needs.tag.outputs.tag_name }}
-        run: make dist VERSION="${TAG#v}"
-
-      - name: Publish GitHub release
+      # Rerun-idempotent and append-only: when the release already exists,
+      # skip the build, the attestation and the upload, so a rerun can't swap
+      # the archives (and checksums) that users and the Homebrew formula
+      # already trust, nor attest archives that are never published.
+      - name: Check for an existing release
+        id: existing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.tag.outputs.tag_name }}
         run: |
           set -euo pipefail
-          # Rerun-idempotent: top up assets if the release already exists.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" --clobber dist/*
+            echo "release $TAG already exists; published assets are not replaced"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
           else
-            gh release create "$TAG" --verify-tag --generate-notes dist/*
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Build release archives for all platforms
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: make dist VERSION="${TAG#v}"
+
+      # Signed SLSA build provenance for every archive listed in
+      # checksums.txt; verify with: gh attestation verify <archive> --repo
+      # antavik/dash-cli. Artifact attestations need a public repository (or
+      # GitHub Enterprise Cloud); on a private repo this step fails.
+      - name: Attest build provenance
+        if: steps.existing.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Publish GitHub release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: gh release create "$TAG" --verify-tag --generate-notes dist/*
 
   brew:
     needs: [tag, release]
@@ -146,13 +189,13 @@ jobs:
 
       - name: Check out the tap repository
         if: steps.guard.outputs.ok == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: antavik/homebrew-apps
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
 
-      - name: Download release archives and checksums
+      - name: Download release archives
         if: steps.guard.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -163,8 +206,7 @@ jobs:
             --pattern "dash-cli_*_darwin_amd64.tar.gz" \
             --pattern "dash-cli_*_darwin_arm64.tar.gz" \
             --pattern "dash-cli_*_linux_amd64.tar.gz" \
-            --pattern "dash-cli_*_linux_arm64.tar.gz" \
-            --pattern "checksums.txt"
+            --pattern "dash-cli_*_linux_arm64.tar.gz"
 
       - name: Generate the formula
         if: steps.guard.outputs.ok == 'true'
@@ -174,10 +216,13 @@ jobs:
           set -euo pipefail
           version="${TAG#v}"
           archive="dash-cli_${version}"
+          # Hash the downloaded archive itself rather than trusting text from
+          # checksums.txt, and accept only 64 lowercase hex digits, so nothing
+          # but a digest can reach the generated Ruby (defence in depth).
           sha() {
             local s
-            s=$(awk -v f="$1" '$2 == f { print $1 }' assets/checksums.txt)
-            [ -n "$s" ] || { echo "missing checksum for $1" >&2; exit 1; }
+            s=$(sha256sum "assets/$1" | cut -d' ' -f1)
+            printf '%s\n' "$s" | grep -Eqx '[0-9a-f]{64}' || { echo "bad sha256 for $1: '$s'" >&2; exit 1; }
             printf '%s\n' "$s"
           }
           url() { printf 'https://github.com/antavik/dash-cli/releases/download/%s/%s\n' "$TAG" "$1"; }
