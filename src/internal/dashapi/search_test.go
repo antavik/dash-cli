@@ -1,6 +1,7 @@
 package dashapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -224,6 +225,134 @@ func TestSearchErrors(t *testing.T) {
 
 			_, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "nosuchid", Snippets: false, MaxResults: 100})
 			checkErr(t, err, tt.kind, tt.hint)
+		})
+	}
+}
+
+// Dash's "no results" entry is {} or null; whitespace around or inside it
+// does not make it a result. An object with only keys the client does not
+// know is still a result, not an empty entry.
+func TestSearchDropsEmptyEntriesKeepsUnknownKeys(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []string
+		want    []SearchResult
+	}{
+		{"{}", []string{"{}", hit("a")}, []SearchResult{hitResult("a")}},
+		{"{} with inner whitespace", []string{"{ \n }", hit("a"), "{\t\r\n }"}, []SearchResult{hitResult("a")}},
+		{"null", []string{"null", hit("a")}, []SearchResult{hitResult("a")}},
+		{"null with surrounding whitespace", []string{hit("a"), " null ", "\n\tnull\r\n"}, []SearchResult{hitResult("a")}},
+		{"only empty entries", []string{"{}", " null ", "{ \n }"}, []SearchResult{}},
+		{"unknown keys only is kept", []string{`{"score":3,"extra":"x"}`, hit("a")}, []SearchResult{{}, hitResult("a")}},
+		{"explicit null known key is kept", []string{`{"tags":null}`}, []SearchResult{{}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := rawClient(t, http.StatusOK, `{"results":[`+strings.Join(tt.entries, ",")+`]}`)
+
+			got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: true, MaxResults: 100})
+			if err != nil {
+				t.Fatalf("Search() error = %v, want nil", err)
+			}
+			checkJSON(t, got.Results, tt.want)
+		})
+	}
+}
+
+// MaxResults clips the results that remain after empty entries, in any
+// whitespace form, are dropped.
+func TestSearchClipsAfterDroppingWhitespaceEmptyEntries(t *testing.T) {
+	entries := []string{" null ", hit("a"), "{ \n }", hit("b"), "null", hit("c")}
+	c := rawClient(t, http.StatusOK, `{"results":[`+strings.Join(entries, ",")+`]}`)
+
+	got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: true, MaxResults: 2})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want nil", err)
+	}
+	checkJSON(t, got.Results, []SearchResult{hitResult("a"), hitResult("b")})
+}
+
+// An entry that is not an object, or an object with a wrongly typed known
+// field, is a decode error: Failed, no hint, and a message that reads as a
+// decode failure without leaking Go's anonymous struct or map types.
+func TestSearchBadEntryIsDecodeFailure(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry string
+	}{
+		{"string", `"x"`},
+		{"number", `1`},
+		{"array", `[1]`},
+		{"bool", `true`},
+		{"wrongly typed name", `{"name":1}`},
+		{"wrongly typed optional field", `{"name":"a","tags":[1]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := rawClient(t, http.StatusOK, `{"results":[`+hit("a")+`,`+tt.entry+`]}`)
+
+			got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: true, MaxResults: 100})
+			msg := checkErr(t, err, Failed, "")
+			if !strings.Contains(msg, "could not be decoded") {
+				t.Errorf("Msg = %q, want it to contain %q", msg, "could not be decoded")
+			}
+			for _, leak := range []string{"struct {", "map["} {
+				if strings.Contains(msg, leak) {
+					t.Errorf("Msg = %q, want no %q in it", msg, leak)
+				}
+			}
+			if len(got.Results) != 0 || got.Message != nil {
+				t.Errorf("Search() = %+v, want the zero SearchResponse on error", got)
+			}
+		})
+	}
+}
+
+// The limit is checked before an entry is looked at: an entry past
+// MaxResults is never decoded, so a bad one there is not an error.
+func TestSearchBadEntryPastMaxResultsIsIgnored(t *testing.T) {
+	c := rawClient(t, http.StatusOK, `{"results":[`+hit("a")+`,"x"]}`)
+
+	got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: true, MaxResults: 1})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want nil", err)
+	}
+	checkJSON(t, got.Results, []SearchResult{hitResult("a")})
+}
+
+// isEmptyEntry spots Dash's "no results" entry on the raw JSON: null, or an
+// object with no members, with any JSON whitespace around or inside it.
+func TestIsEmptyEntry(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want bool
+	}{
+		{`{}`, true},
+		{`{ }`, true},
+		{"{ \n }", true},
+		{"{\t\r\n }", true},
+		{" {} ", true},
+		{"\n\t{}\r\n", true},
+		{`null`, true},
+		{` null `, true},
+		{"\r\nnull\t", true},
+		{`{"name":"a"}`, false},
+		{`{"score":3}`, false},
+		{`{"":null}`, false},
+		{`{ "tags" : null }`, false},
+		{`[]`, false},
+		{`"null"`, false},
+		{`""`, false},
+		{`"{}"`, false},
+		{`0`, false},
+		{`false`, false},
+		{``, false},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q", tt.raw), func(t *testing.T) {
+			if got := isEmptyEntry(json.RawMessage(tt.raw)); got != tt.want {
+				t.Errorf("isEmptyEntry(%q) = %v, want %v", tt.raw, got, tt.want)
+			}
 		})
 	}
 }
