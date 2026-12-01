@@ -141,11 +141,17 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag_name }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # Only "release not found" means absent; any other failure (API
+          # error, rate limit) stops the job instead of building and
+          # attesting archives for a release that may already exist.
+          if out=$(gh release view "$TAG" 2>&1); then
             echo "release $TAG already exists; published assets are not replaced"
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
+          elif printf '%s\n' "$out" | grep -q 'release not found'; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            printf 'gh release view %s failed: %s\n' "$TAG" "$out" >&2
+            exit 1
           fi
 
       - name: Build release archives for all platforms
