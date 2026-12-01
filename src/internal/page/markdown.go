@@ -21,9 +21,21 @@ import (
 // "&lt;"/"&gt;" for "<" and ">"; code is verbatim. Design section 10.1 records
 // why.
 //
-// ToMarkdown modifies n: the converter removes the dropped elements from the
-// tree before it renders.
+// Template contents are dropped like images. Table cells get a single space of
+// padding, not padding to the widest cell of their column, so the output grows
+// with the input rather than with rows times the widest cell.
+//
+// Before converting, ToMarkdown checks that the converter's worst-case time
+// and memory stay bounded (security audit A-102); for a page that would exceed
+// them it returns "" and an error wrapping ErrTooComplex.
+//
+// ToMarkdown modifies n: colspan and rowspan values above 1000 are clamped to
+// 1000, and the converter removes the dropped elements from the tree before it
+// renders.
 func ToMarkdown(n *html.Node) (string, error) {
+	if err := checkComplexity(n); err != nil {
+		return "", fmt.Errorf("convert to markdown: %w", err)
+	}
 	conv := converter.NewConverter(
 		converter.WithPlugins(
 			base.NewBasePlugin(),
@@ -31,10 +43,12 @@ func ToMarkdown(n *html.Node) (string, error) {
 				commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip),
 				commonmark.WithLinkEmptyContentBehavior(commonmark.LinkBehaviorSkip),
 			),
-			table.NewTablePlugin(),
+			table.NewTablePlugin(table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal)),
 		),
 	)
+	// checkComplexity skips the same elements; keep the two lists in sync.
 	conv.Register.TagType("img", converter.TagTypeRemove, converter.PriorityEarly)
+	conv.Register.TagType("template", converter.TagTypeRemove, converter.PriorityEarly)
 
 	md, err := conv.ConvertNode(n)
 	if err != nil {
