@@ -49,7 +49,7 @@ dash-cli install -y   # set up every agent it found without asking
 
 Each agent you pick gets:
 
-- **The MCP server `dash-api`**, registered through the agent's own CLI and pointing at the absolute path of the `dash-cli` you ran:
+- **The MCP server `dash-api`**, pointing at the absolute path of the `dash-cli` you ran. It is registered through the agent's own CLI where one exists:
   - Claude Code: `claude mcp add-json -s user dash-api …`, which makes it available in every project.
   - opencode: `opencode mcp add dash-api --global -- …`.
   - Claude Desktop, which has no CLI: dash-cli adds `mcpServers.dash-api` to `claude_desktop_config.json` (`~/Library/Application Support/Claude/` on macOS, `~/.config/Claude/` on Linux). It keeps the settings the app stores in the same file, and stops if the file isn't valid JSON or the app changes it in the meantime.
@@ -68,7 +68,7 @@ Notes:
 - Run `dash-cli install` again after you upgrade dash-cli, so the installed skill matches the new binary.
 - opencode v1 gets only the skill, because its MCP setup is interactive.
 - A Claude Code server named `dash-api` at local or project scope takes precedence over the user-scope one that `install` adds.
-- `install` looks for agents on `PATH` only, so an agent you run only through a shell alias (such as Claude Code's old `~/.claude/local` install) is not found.
+- `install` looks for Claude Code and opencode on `PATH` only, so an agent you run only through a shell alias (such as Claude Code's old `~/.claude/local` install) is not found.
 - Run `install` from an installed `dash-cli`, not from `go run` or a temporary directory: the agents keep calling the path that `install` registers.
 
 To take it all back out, run `dash-cli uninstall` (`-y` skips the question). For each agent you pick, it:

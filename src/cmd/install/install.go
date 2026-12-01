@@ -1,6 +1,7 @@
 // Package install implements "dash-cli install" and "dash-cli uninstall".
-// install adds the dash-api MCP server and the dash-docs skill to the coding
-// agents found on PATH; uninstall removes them again. Both show the agents
+// install adds the dash-api MCP server and the dash-docs skill to the agents
+// it finds (Claude Code and opencode on PATH, Claude Desktop by its settings
+// folder); uninstall removes them again. Both show the agents
 // they found and what they will do, then ask which agents to change. The two
 // commands share one package because they share that prompt.
 package install
@@ -113,8 +114,7 @@ func withTimeout(run runFunc, cfg config.Config) runFunc {
 	}
 }
 
-// detect returns the agents found on PATH and the names of those that were
-// not.
+// detect returns the agents found and the names of those that were not.
 func detect(ctx context.Context, env inst.Env) (found []inst.Agent, missing []string) {
 	for _, a := range inst.Detect(ctx, env) {
 		if a.Path == "" {
@@ -261,7 +261,6 @@ const footer = "Restart running agent sessions, and open Claude Desktop again if
 // names the command in the error, e.g. "install failed for 1 agent(s)". The
 // footer is printed whenever at least one agent succeeded, even when another
 // failed.
-
 func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selected []bool, verb string,
 	do func(inst.Agent) (line string, failed bool),
 ) error {

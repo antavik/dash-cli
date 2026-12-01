@@ -96,20 +96,6 @@ const desktopAppWithout = `{
   }
 }`
 
-// desktopAppOthers decodes to the app's keys and the appolo server.
-const desktopAppOthers = `{
-  "globalShortcut": "Alt+Space",
-  "preferences": {"quickEntryShortcut": "off", "menuBarEnabled": false},
-  "coworkUserFilesPath": "/Users/example/Documents/Claude",
-  "mcpServers": {
-    "appolo": {
-      "command": "/Applications/Appolo.app/Contents/MacOS/appolo-mcp",
-      "args": ["--stdio"],
-      "env": {"APPOLO_LOG": "warn"}
-    }
-  }
-}`
-
 // wantDoc returns the JSON document others (a JSON object) with
 // mcpServers["dash-api"] set to dash-cli's entry for exe, decoded.
 func wantDoc(t *testing.T, others, exe string) map[string]any {
@@ -344,7 +330,7 @@ func TestInstallDesktopWritesEntry(t *testing.T) {
 		},
 		{
 			name: "(b) app-shaped file: only dash-api replaced", initial: ptr(desktopApp), mode: 0o644,
-			others: desktopAppOthers, outside: ptr(desktopAppWithout), outsidePtr: "/mcpServers/dash-api", wantMode: 0o644,
+			others: desktopAppWithout, outside: ptr(desktopAppWithout), outsidePtr: "/mcpServers/dash-api", wantMode: 0o644,
 		},
 		{
 			name: "(d) empty file treated as {}", initial: ptr(""), mode: 0o640,
@@ -381,7 +367,7 @@ func TestInstallDesktopWritesEntry(t *testing.T) {
 		},
 		{
 			name: "exe needing JSON escaping", mode: 0o600, exe: escExe,
-			initial: ptr(desktopApp), others: desktopAppOthers,
+			initial: ptr(desktopApp), others: desktopAppWithout,
 			outside: ptr(desktopAppWithout), outsidePtr: "/mcpServers/dash-api", wantMode: 0o600,
 		},
 	}
@@ -698,4 +684,47 @@ func TestUninstallDesktopReadOnlyFileKept(t *testing.T) {
 	}
 	assertBytes(t, cfg, []byte(desktopApp))
 	assertDesktopSkillKept(t, env, res)
+}
+
+// unchangedSince is the guard against Claude Desktop rewriting its config
+// between dash-cli's read and its write.
+func TestUnchangedSince(t *testing.T) {
+	path := filepath.Join(t.TempDir(), desktopConfigFile)
+	writeTestFile(t, path, "{}", 0o600)
+
+	if err := unchangedSince(path, []byte("{}")); err != nil {
+		t.Errorf("same bytes: error = %v, want nil", err)
+	}
+	err := unchangedSince(path, []byte(`{"a":1}`))
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "quit Claude Desktop") {
+		t.Errorf("changed bytes: error = %v, want one naming the file and asking to quit Claude Desktop", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := unchangedSince(path, []byte("{}")); err == nil {
+		t.Error("removed file: error = nil, want one")
+	}
+}
+
+// Uninstall must not report success while dash-api entries are left.
+func TestUninstallDesktopTooManyDuplicates(t *testing.T) {
+	env, cfg := desktopEnv(t)
+	var b strings.Builder
+	b.WriteString(`{"mcpServers": {`)
+	for i := range maxDuplicates + 1 {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`"dash-api": {"command": "x", "args": []}`)
+	}
+	b.WriteString("}}")
+	writeTestFile(t, cfg, b.String(), 0o600)
+
+	res := Uninstall(context.Background(), env, desktopAgent(cfg))
+
+	if res.MCPErr == nil || res.MCPRemoved {
+		t.Errorf("MCPRemoved, MCPErr = %v, %v; want false and an error", res.MCPRemoved, res.MCPErr)
+	}
+	assertBytes(t, cfg, []byte(b.String()))
 }

@@ -164,10 +164,7 @@ func checkDesktopEntry(out []byte, exe string) error {
 	if n := countMembers(servers, ServerName); n != 1 {
 		return fmt.Errorf("%d %q entries, want 1", n, ServerName)
 	}
-	got := v.Find(desktopServerPtr)
-	if got == nil {
-		return fmt.Errorf("no %q entry", ServerName)
-	}
+	got := v.Find(desktopServerPtr) // count 1 above: it exists
 	var decoded any
 	if err := json.Unmarshal(got.Pack(), &decoded); err != nil {
 		return err
@@ -194,13 +191,17 @@ func checkDesktopConfig(b []byte) error {
 	if !ok {
 		return errors.New("top level is not a JSON object")
 	}
-	if n := countMembers(&v, desktopServersKey); n > 1 {
-		return fmt.Errorf("%q appears %d times", desktopServersKey, n)
-	}
+	n := 0
 	for _, m := range obj.Members {
-		if memberName(m) == desktopServersKey && m.Value.Value.Kind() != '{' {
+		if memberName(m) != desktopServersKey {
+			continue
+		}
+		if n++; m.Value.Value.Kind() != '{' {
 			return fmt.Errorf("%q is not a JSON object", desktopServersKey)
 		}
+	}
+	if n > 1 {
+		return fmt.Errorf("%q appears %d times", desktopServersKey, n)
 	}
 	return nil
 }

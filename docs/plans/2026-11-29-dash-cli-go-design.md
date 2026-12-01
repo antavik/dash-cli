@@ -774,7 +774,7 @@ Clients without a shell use MCP.
 **`dash-cli install`** (Linear A-100; code in `src/internal/install`, command in `src/cmd/install`):
 - Looks for `claude` and `opencode` on `PATH`, and for Claude Desktop's settings folder. Any opencode older than v2, or of unknown version, gets the skill only: v1's MCP config shape differs and its `mcp add` is interactive.
 - Lists the agents it found, then asks `[Y/n or numbers]` (`-y` skips the question). It reads the answer in a goroutine, so Ctrl-C at the prompt installs nothing. During install, Ctrl-C stops before the next agent. Either way the exit code is 130.
-- MCP server `dash-api`, added through each agent's own CLI, never by editing its config file:
+- MCP server `dash-api`, added through each agent's own CLI rather than by editing its config file. The exception is Claude Desktop, which has no CLI (see below):
   - Claude Code: `claude mcp remove -s user dash-api` (its error is ignored), then `claude mcp add-json -s user dash-api '{"type":"stdio","command":<dash-cli>,"args":["mcp"]}'`.
   - opencode v2: `opencode mcp add dash-api --global -- <dash-cli> mcp`, which replaces an existing entry and keeps JSONC comments.
   - Each subprocess has `-timeout` as its deadline.

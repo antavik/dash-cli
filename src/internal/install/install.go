@@ -250,8 +250,8 @@ func (r Result) Failed() bool {
 
 // Install adds the MCP server (unless a.NoMCP is set) and then writes the
 // skill (unless a.NoSkill is set) for a found agent. The steps are
-// independent: an MCP failure still writes the skill. An agent that was not found fails both steps without
-// running or writing anything. A step whose context is already done fails
+// independent: an MCP failure still writes the skill. An agent that was not
+// found fails both steps without running or writing anything. A step whose context is already done fails
 // with an error wrapping ctx.Err() and does nothing.
 func Install(ctx context.Context, env Env, a Agent) Result {
 	res := Result{Agent: a}

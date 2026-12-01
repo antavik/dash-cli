@@ -41,8 +41,8 @@ func (r UninstallResult) Failed() bool {
 
 // Uninstall removes the dash-api MCP server and then the dash-docs skill
 // (unless a.NoSkill is set: nothing is removed) from a found agent. The steps
-// are independent: an MCP failure still removes the skill. An agent that was not found fails both steps without running,
-// reading or removing anything. A step whose context is already done fails
+// are independent: an MCP failure still removes the skill. An agent that was
+// not found fails both steps without running, reading or removing anything. A step whose context is already done fails
 // with an error wrapping ctx.Err() and does nothing.
 //
 // Claude Code's server is removed with "claude mcp remove -s user"; opencode
@@ -217,6 +217,9 @@ func removeJSONEntry(path, ptr, handKey string, strict bool) (bool, error) {
 
 	out := v.Pack()
 	if strict {
+		if v.Find(ptr) != nil {
+			return false, fmt.Errorf("%s: more than %d %q entries; remove %q by hand", path, maxDuplicates, ServerName, handKey)
+		}
 		if !json.Valid(out) {
 			return false, fmt.Errorf("%s: edit produced invalid JSON; remove %q by hand", path, handKey)
 		}
