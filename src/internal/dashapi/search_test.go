@@ -207,6 +207,52 @@ func TestSearchPrintable(t *testing.T) {
 	}}, Message: strPtr("Index?]0;owned? building; 日本語 😀")})
 }
 
+// Security audit A-102: SKILL.md tells agents to single-quote load_urls in
+// shell, so a "'" from a docset file name must not reach them raw. load_url's
+// "'" becomes "%27" in the path and the fragment; other fields keep "'".
+func TestSearchLoadURLQuoteEscaped(t *testing.T) {
+	const body = `{"results":[{` +
+		`"name":"it's","type":"Function",` +
+		`"load_url":"http://127.0.0.1:50001/Dash/abc/a'b.html#x'y",` +
+		`"docset":"Bob's Docs"` +
+		`},{` +
+		`"name":"already","type":"Function",` +
+		`"load_url":"http://127.0.0.1:50001/Dash/abc/a%27b.html"` +
+		`},{` +
+		`"name":"invisible","type":"Function",` +
+		`"load_url":"http://127.0.0.1:50001/Dash/abc/q\u200b'\udb40\udc41.html"` +
+		`}]}`
+	c := rawClient(t, http.StatusOK, body)
+
+	got, err := c.Search(t.Context(), SearchQuery{Query: "q", DocsetIdentifiers: "x", Snippets: false, MaxResults: 100})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want nil", err)
+	}
+	checkJSON(t, got, SearchResponse{Results: []SearchResult{
+		{
+			Name:    "it's",
+			Type:    "Function",
+			LoadURL: "http://127.0.0.1:50001/Dash/abc/a%27b.html#x%27y",
+			Docset:  strPtr("Bob's Docs"),
+		},
+		{
+			Name:    "already",
+			Type:    "Function",
+			LoadURL: "http://127.0.0.1:50001/Dash/abc/a%27b.html",
+		},
+		{
+			Name:    "invisible",
+			Type:    "Function",
+			LoadURL: "http://127.0.0.1:50001/Dash/abc/q%27.html",
+		},
+	}})
+	for _, r := range got.Results {
+		if strings.Contains(r.LoadURL, "'") {
+			t.Errorf("LoadURL = %q, want no single quote", r.LoadURL)
+		}
+	}
+}
+
 func TestSearchErrors(t *testing.T) {
 	tests := []struct {
 		name    string

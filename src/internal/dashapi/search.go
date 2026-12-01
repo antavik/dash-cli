@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // SearchQuery holds the parameters of GET /search.
@@ -85,7 +86,13 @@ func decodeSearch(body []byte, limit int) (SearchResponse, error) {
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return SearchResponse{}, err
 		}
-		r.Name, r.Type, r.LoadURL = Printable(r.Name), Printable(r.Type), Printable(r.LoadURL)
+		r.Name, r.Type = Printable(r.Name), Printable(r.Type)
+		// Agents single-quote a load_url in a shell (see SKILL.md), so it
+		// must not hold a '. Encoding it as %27 loads the same page:
+		// Client.Page rebuilds the URL from its decoded Path, so Go sends a
+		// ' in the path as %27 either way, and page.ParseFragment
+		// percent-decodes the fragment. Other fields keep their '.
+		r.LoadURL = strings.ReplaceAll(Printable(r.LoadURL), "'", "%27")
 		r.Platform, r.Docset = printablePtr(r.Platform), printablePtr(r.Docset)
 		r.Description, r.Language, r.Tags = printablePtr(r.Description), printablePtr(r.Language), printablePtr(r.Tags)
 		results = append(results, r)

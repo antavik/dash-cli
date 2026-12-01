@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Client talks to Dash's local HTTP API. It is safe to call from several
@@ -182,17 +183,103 @@ func excerpt(body []byte) string {
 	return Printable(strings.TrimSpace(string(body)))
 }
 
-// Printable replaces control runes (C0 and C1, except '\n' and '\t') and bidi
-// controls in s with '?', so text from Dash cannot inject terminal escapes or
-// reorder what the reader sees. Invalid UTF-8 becomes U+FFFD. CJK text, emoji
-// (with their joiners and variation selectors) and U+3000 are kept.
+// Printable makes text from Dash safe to show a human or hand to an agent:
+//   - control runes (C0 and C1, except '\n' and '\t') and bidi controls
+//     become '?', so the text cannot inject terminal escapes or reorder what
+//     the reader sees;
+//   - U+2028 and U+2029 (line and paragraph separators) become ' ';
+//   - every other rune IsUnprintable reports (zero-width and format
+//     characters, Unicode tags, the variation selectors supplement, Hangul
+//     fillers) is deleted, so it cannot hide text from the reader;
+//   - a run of two or more variation selectors (U+FE00..U+FE0F), or of two or
+//     more joiners (U+200C, U+200D), collapses to its first, so such runs
+//     cannot encode hidden data while emoji and Indic text keep their single
+//     selector or joiner;
+//   - invalid UTF-8 becomes U+FFFD.
+//
+// Runs are judged on the output, so deleted runes between two selectors do
+// not keep them apart. Everything else, CJK text, emoji and U+3000 included,
+// is kept. When nothing changes, s is returned as is, without allocating.
 func Printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if (unicode.IsControl(r) && r != '\n' && r != '\t') || isBidiControl(r) {
-			return '?'
+	i := firstChange(s)
+	if i < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	b.WriteString(s[:i])
+	prev, _ := utf8.DecodeLastRuneInString(s[:i]) // last rune written
+	for _, r := range s[i:] {
+		// range yields utf8.RuneError for each invalid byte; WriteRune then
+		// writes U+FFFD.
+		switch {
+		case r == '\n', r == '\t':
+		case r == 0x2028, r == 0x2029:
+			r = ' '
+		case unicode.IsControl(r), isBidiControl(r):
+			r = '?'
+		case IsUnprintable(r), repeats(prev, r):
+			continue
 		}
-		return r
-	}, s)
+		b.WriteRune(r)
+		prev = r
+	}
+	return b.String()
+}
+
+// firstChange returns the byte offset of the first rune in s that Printable
+// would change, or -1 if there is none.
+func firstChange(s string) int {
+	var prev rune
+	for i := 0; i < len(s); {
+		if c := s[i]; c < utf8.RuneSelf {
+			if (c < 0x20 && c != '\n' && c != '\t') || c == 0x7f {
+				return i
+			}
+			prev = rune(c)
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && size == 1) || IsUnprintable(r) || repeats(prev, r) {
+			return i
+		}
+		prev = r
+		i += size
+	}
+	return -1
+}
+
+// repeats reports whether r continues a run that Printable collapses: a
+// variation selector (U+FE00..U+FE0F) after another, or a joiner (U+200C,
+// U+200D) after another.
+func repeats(prev, r rune) bool {
+	return (isVariationSelector(r) && isVariationSelector(prev)) || (isJoiner(r) && isJoiner(prev))
+}
+
+func isVariationSelector(r rune) bool { return r >= 0xfe00 && r <= 0xfe0f }
+
+func isJoiner(r rune) bool { return r == 0x200c || r == 0x200d }
+
+// IsUnprintable reports whether r is invisible or control text: a control
+// rune ('\n' and '\t' included), a format character (Cf) other than the
+// joiners U+200C and U+200D, a line or paragraph separator (Zl, Zp), a
+// variation selector from the supplement (U+E0100..U+E01EF), or a Hangul
+// filler (U+115F, U+1160, U+3164, U+FFA0). Such runes can hide content from a
+// human reader, e.g. prompt-injection text smuggled past them to an LLM in
+// Unicode tags, or drive a terminal.
+func IsUnprintable(r rune) bool {
+	switch {
+	case r < utf8.RuneSelf:
+		return r < 0x20 || r == 0x7f
+	case isJoiner(r):
+		return false
+	case r == 0x115f, r == 0x1160, r == 0x3164, r == 0xffa0:
+		return true
+	case r >= 0xe0100 && r <= 0xe01ef:
+		return true
+	}
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
 }
 
 // isBidiControl reports whether r is an explicit bidi formatting character:
