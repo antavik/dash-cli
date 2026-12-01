@@ -384,6 +384,27 @@ func colspanRows(k int) string {
 	return "<table>" + strings.Repeat(`<tr><td colspan=1000>a</td></tr>`, k) + "</table>"
 }
 
+// alternatingRowspanTable returns a 6-column table of rows rows (no header)
+// whose even rows start with a rowspan=2 cell covering the next row's first
+// column.
+func alternatingRowspanTable(rows int) string {
+	var b strings.Builder
+	b.WriteString("<table>")
+	for r := range rows {
+		if r%2 == 0 {
+			fmt.Fprintf(&b, "<tr><td rowspan=2>s%d</td>", r)
+		} else {
+			b.WriteString("<tr>")
+		}
+		for c := range 5 {
+			fmt.Fprintf(&b, "<td>r%dc%d</td>", r, c)
+		}
+		b.WriteString("</tr>")
+	}
+	b.WriteString("</table>")
+	return b.String()
+}
+
 func TestCheckComplexityTables(t *testing.T) {
 	tests := []struct {
 		name string
@@ -426,6 +447,24 @@ func TestCheckComplexityTables(t *testing.T) {
 			// Page total span work 2 * 59,940,000 = 119,880,000 > 1<<26.
 			name: "span work adds up across tables",
 			src:  colspanRows(60) + colspanRows(60),
+			want: ErrTooComplex,
+		},
+		{
+			// A row is at most the widest row plus the colspans of the
+			// rowspan cells covering it: cols 6 + 1 = 7, rows 1500 + 1 header
+			// + 2 = 1503, cells ~10,521 (the plugin renders ~9,000). Charging
+			// every row with all 750 rowspan cells, (1500 + 2) * (6 + 750) =
+			// 1,135,512 > 1<<20, was a false positive.
+			name: "1500-row table with a rowspan=2 cell every other row",
+			src:  alternatingRowspanTable(1500),
+			want: nil,
+		},
+		{
+			// Many rowspans covering the same rows still count in full: the
+			// plugin renders 1100 * 1000 = 1.1M cells > 1<<20 (and span
+			// work 1100 * 999 * 1100 > 1<<26).
+			name: "1100 rowspan=1000 cells in one row",
+			src:  "<table><tr>" + strings.Repeat("<td rowspan=1000>a</td>", 1100) + "</tr></table>",
 			want: ErrTooComplex,
 		},
 		{
@@ -495,6 +534,30 @@ func TestEstimateTableCellsBoundsRenderedCells(t *testing.T) {
 		{
 			name: "ignored span values",
 			src:  `<table><tr><td colspan=0>a</td><td colspan=-3>b</td><td colspan=abc>c</td></tr></table>`,
+		},
+		{
+			name: "rowspan cell in the thead header row",
+			src:  `<table><thead><tr><th rowspan=3>h</th><th>h2</th></tr></thead><tbody><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td><td>d</td><td>e</td></tr></tbody></table>`,
+		},
+		{
+			name: "rowspan and colspan cell in a th row without thead",
+			src:  `<table><tr><th rowspan=2 colspan=2>h</th><th>h2</th></tr><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>`,
+		},
+		{
+			name: "th row with a rowspan after body rows",
+			src:  `<table><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr><tr><th rowspan=2>h</th><th>i</th></tr><tr><td>d</td></tr></table>`,
+		},
+		{
+			name: "staircase: every row's rowspan reaches the last row",
+			src:  `<table><tr><td rowspan=4>a</td><td>x</td></tr><tr><td rowspan=3 colspan=2>b</td><td>x</td></tr><tr><td rowspan=2>c</td><td>x</td></tr><tr><td>d</td><td>x</td></tr></table>`,
+		},
+		{
+			name: "rowspan=2 cell every other row",
+			src:  alternatingRowspanTable(6),
+		},
+		{
+			name: "1500-row table with a rowspan=2 cell every other row",
+			src:  alternatingRowspanTable(1500),
 		},
 	}
 	for _, tt := range tests {
@@ -600,4 +663,24 @@ func TestToMarkdownTableMinimalPadding(t *testing.T) {
 		t.Fatalf("ToMarkdown() error = %v", err)
 	}
 	checkMarkdown(t, md, []string{"| " + wide + " | B |", "| s | t |"}, nil, []string{"s     "})
+}
+
+// A root the converter removes renders nothing. The guard skips it, so the
+// converter must not render its children either (root bypass).
+func TestToMarkdownSkippedRootRendersNothing(t *testing.T) {
+	for _, tt := range skippedRootPages {
+		t.Run(tt.tag, func(t *testing.T) {
+			el := findElement(testParse(t, tt.page), func(n *html.Node) bool { return attr(n, "id") == "x" })
+			if el == nil || el.Data != tt.tag {
+				t.Fatalf("test page has no <%s id=x>", tt.tag)
+			}
+			md, err := ToMarkdown(el)
+			if err != nil {
+				t.Fatalf("ToMarkdown(<%s>) error = %v, want nil", tt.tag, err)
+			}
+			if md != "" {
+				t.Errorf("ToMarkdown(<%s>) = %q, want empty", tt.tag, md)
+			}
+		})
+	}
 }

@@ -444,3 +444,60 @@ func testText(n *html.Node) string {
 	walk(n)
 	return b.String()
 }
+
+// skippedRootPages has one page per element the converter removes, each with
+// that element carrying id "x" and content that must never be rendered.
+// Spans and bracket runs are kept small: these pages may reach the converter.
+var skippedRootPages = []struct {
+	tag  string
+	page string
+}{
+	{"script", `<html><body><p>before</p><script id=x>SKIPPED` + "[[[[" + `</script><p>after</p></body></html>`},
+	{"style", `<html><body><p>before</p><style id=x>SKIPPED` + "[[[[" + `</style><p>after</p></body></html>`},
+	{"template", `<html><body><p>before</p><template id=x><p>SKIPPED</p><table><tr><td colspan=3 rowspan=3>SKIPPED</td></tr></table></template><p>after</p></body></html>`},
+	{"noscript", `<html><body><p>before</p><noscript id=x>SKIPPED` + "[[[[" + `</noscript><p>after</p></body></html>`},
+	{"textarea", `<html><body><p>before</p><textarea id=x>SKIPPED` + "[[[[" + `</textarea><p>after</p></body></html>`},
+	{"iframe", `<html><body><p>before</p><iframe id=x>SKIPPED` + "[[[[" + `</iframe><p>after</p></body></html>`},
+	{"head", `<html><head id=x><title>SKIPPED</title></head><body><p>before</p><p>after</p></body></html>`},
+	{"img", `<html><body><p>before</p><img id=x alt=SKIPPED src=a.png><p>after</p></body></html>`},
+	{"input", `<html><body><p>before</p><input id=x value=SKIPPED><p>after</p></body></html>`},
+	{"link", `<html><body><p>before</p><link id=x href=SKIPPED><p>after</p></body></html>`},
+	{"meta", `<html><body><p>before</p><meta id=x content=SKIPPED><p>after</p></body></html>`},
+}
+
+// Audit A-102 follow-up (root bypass): an anchor naming an element the
+// converter removes must not select it. The guard skips such an element
+// entirely, but the converter only detaches the root and renders its children,
+// so returning it let unguarded content through. ExtractSection falls back
+// exactly as for an anchor that is not on the page.
+func TestExtractSectionIgnoresRemovedElements(t *testing.T) {
+	for _, tt := range skippedRootPages {
+		t.Run(tt.tag, func(t *testing.T) {
+			got := ExtractSection(testParse(t, tt.page), "x")
+			if got == nil {
+				t.Fatal(`ExtractSection("x") = nil`)
+			}
+			if got.Data == tt.tag {
+				t.Fatalf(`ExtractSection("x") returned the <%s> the converter removes`, tt.tag)
+			}
+			want := ExtractSection(testParse(t, tt.page), "no-such-anchor")
+			if g, w := renderHTML(t, got), renderHTML(t, want); g != w {
+				t.Errorf("ExtractSection(\"x\") =\n%s\nwant the not-found fallback\n%s", g, w)
+			}
+			md, err := ToMarkdown(got)
+			if err != nil {
+				t.Fatalf("ToMarkdown() error = %v", err)
+			}
+			checkMarkdown(t, md, []string{"before", "after"}, nil, []string{"SKIPPED"})
+		})
+	}
+}
+
+func renderHTML(t *testing.T, n *html.Node) string {
+	t.Helper()
+	var b strings.Builder
+	if err := html.Render(&b, n); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}

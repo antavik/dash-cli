@@ -27,12 +27,18 @@ import (
 //
 // Before converting, ToMarkdown checks that the converter's worst-case time
 // and memory stay bounded (security audit A-102); for a page that would exceed
-// them it returns "" and an error wrapping ErrTooComplex.
+// them it returns "" and an error wrapping ErrTooComplex. An n the converter
+// removes (a comment, script, style, img, template or other dropped element)
+// renders as "": the converter would only detach it and render its children,
+// which the check skips.
 //
 // ToMarkdown modifies n: colspan and rowspan values above 1000 are clamped to
 // 1000, and the converter removes the dropped elements from the tree before it
 // renders.
 func ToMarkdown(n *html.Node) (string, error) {
+	if skippedByConverter(n) {
+		return "", nil
+	}
 	if err := checkComplexity(n); err != nil {
 		return "", fmt.Errorf("convert to markdown: %w", err)
 	}
@@ -46,7 +52,7 @@ func ToMarkdown(n *html.Node) (string, error) {
 			table.NewTablePlugin(table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal)),
 		),
 	)
-	// checkComplexity skips the same elements; keep the two lists in sync.
+	// skippedByConverter lists the same elements; keep the two in sync.
 	conv.Register.TagType("img", converter.TagTypeRemove, converter.PriorityEarly)
 	conv.Register.TagType("template", converter.TagTypeRemove, converter.PriorityEarly)
 
