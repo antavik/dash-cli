@@ -65,7 +65,11 @@ func TestSKILLBody(t *testing.T) {
 		"-offset",
 		"next_offset",
 		"load_url",
-		"Bash(dash-cli:*)",
+		// Read-only permission rules only: install, uninstall and fts
+		// must keep asking for approval (security audit A-102).
+		"`Bash(dash-cli docsets:*)`",
+		"`Bash(dash-cli search:*)`",
+		"`Bash(dash-cli page:*)`",
 		"mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md",
 		// Auto-setup is opt-in and changes another app's settings: an
 		// agent must not turn it on by itself.
@@ -74,5 +78,8 @@ func TestSKILLBody(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md body does not mention %q", want)
 		}
+	}
+	if strings.Contains(body, "Bash(dash-cli:*)") {
+		t.Error("SKILL.md recommends Bash(dash-cli:*), which also allows install, uninstall and fts")
 	}
 }

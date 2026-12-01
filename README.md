@@ -2,7 +2,7 @@
 
 A single Go binary that serves the [Dash](https://kapeli.com/dash) documentation API to agents as an MCP server (`dash-cli mcp`) and as JSON/Markdown CLI commands.
 
-It talks to the API that Dash runs on your Mac. It never listens on a socket and needs no Python, uv or Node. When Dash is not running, dash-cli starts it in the background; `-no-auto-launch` turns that off. dash-cli never reads or changes Dash's settings unless you pass `-auto-setup`; with it, dash-cli turns the API on in Dash's preferences when it is off (see the [global flags](#cli-usage)).
+It talks to the API that Dash runs on your Mac. It never listens on a socket and needs no Python, uv or Node. When Dash is not running, dash-cli starts it in the background; `-no-auto-launch` turns that off. dash-cli never reads or changes Dash's settings on its own. With `-auto-setup`, it turns the API on in Dash's preferences when it is off (see the [global flags](#cli-usage)). `fts <identifier>` and the MCP tool `enable_docset_fts` turn on full-text search for the one docset you name, when you ask.
 
 It replaces the Python [`dash-mcp-server`](https://github.com/Kapeli/dash-mcp-server). To switch, see [Migrating from dash-mcp-server](docs/migrating-from-dash-mcp-server.md).
 
@@ -17,6 +17,12 @@ brew install antavik/apps/dash-cli
 ### Release archive
 
 Download the archive for your platform from the [releases page](https://github.com/antavik/dash-cli/releases), check it against `checksums.txt`, unpack it and put `dash-cli` on your `PATH`.
+
+Each release also carries a build provenance attestation. To check that an archive was built from this repository by its release workflow, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify dash-cli_<version>_<os>_<arch>.tar.gz --repo antavik/dash-cli
+```
 
 The binaries are not signed or notarized by Apple. If you downloaded the archive with a browser, macOS blocks the binary the first time. Remove the quarantine flag once:
 
@@ -168,7 +174,7 @@ Global flags (they work before or after the command):
 | `-f`, `-format json\|markdown` | Output format (default `json`; `md` also works) |
 | `-timeout 30s` | Deadline for each operation |
 | `-no-auto-launch` | Never launch Dash |
-| `-auto-setup` | Let dash-cli turn on Dash's API in its preferences (off by default: without it, dash-cli never changes Dash's settings) |
+| `-auto-setup` | Let dash-cli turn on Dash's API in its preferences (off by default: without it, dash-cli never turns the API on) |
 | `-api-url URL` | Dash API base URL (loopback only); skips discovery, launch and setup. `page` still uses the load_url's port. Env: `DASH_API_URL` |
 | `-v` | Debug logs to stderr |
 | `-version` | Print the version and exit |
@@ -181,7 +187,21 @@ For agents that have a shell, such as Claude Code, a skill costs less context th
 mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md
 ```
 
-To let the agent run it without asking each time, allow `Bash(dash-cli:*)` in `.claude/settings.json`.
+To let the agent look things up without asking each time, allow the read-only commands in `.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(dash-cli docsets:*)",
+      "Bash(dash-cli search:*)",
+      "Bash(dash-cli page:*)"
+    ]
+  }
+}
+```
+
+Don't allow `Bash(dash-cli:*)`: docs pages are third-party text, and a page that injects instructions could then make the agent run `install`, `uninstall` or `fts` without asking you. Those stay behind approval on purpose. The rules match only when the command comes right after `dash-cli`, as the skill's examples do. They are prefix rules, so they cannot stop a trailing `-auto-setup`; the skill tells the agent never to pass it unless you ask.
 
 ## Exit codes
 

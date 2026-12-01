@@ -1038,7 +1038,7 @@ What `Server.Run` returns at stdin EOF was recorded in T0.3 step 14; map that re
 
 **Acceptance criteria**
 - [ ] Frontmatter: `name: dash-docs` and a description that says when to use the skill.
-- [ ] The body is under about 1,000 tokens and covers: the workflow (`docsets -f json` → `search Q -d ID -f md` → `page URL -f md`), format choice, `-offset`, exit codes 3, 4 and 5, "only use returned `load_url`s", the install command, the recommended permission `Bash(dash-cli:*)`.
+- [ ] The body is under about 1,000 tokens and covers: the workflow (`docsets -f json` → `search Q -d ID -f md` → `page URL -f md`), format choice, `-offset`, exit codes 3, 4 and 5, "only use returned `load_url`s", the install command, the recommended read-only permissions `Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)` and `Bash(dash-cli page:*)` (narrowed in A-102).
 - [ ] Every example passes `-f`.
 - [ ] `TestSkillExamples`: each `dash-cli …` line in the ` ```sh ` blocks is split with `strings.Fields` and passed to `parseCommandLine` with a fresh FlagSet and Config; any error fails the test. The test fails if it finds no examples.
 

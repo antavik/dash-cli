@@ -801,7 +801,8 @@ Clients without a shell use MCP.
   - exit codes 3, 4 and 5;
   - "only use returned `load_url`s".
 - Every example passes `-f`.
-- Recommended permission: `Bash(dash-cli:*)`.
+- Every example puts the command right after `dash-cli`, so prefix rules match it, and a `load_url` is safe to single-quote: dash-cli encodes `'` as `%27`.
+- Recommended permissions: `Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)`, `Bash(dash-cli page:*)`. Not `Bash(dash-cli:*)`: docs content is third-party, so a prompt-injected agent could then run `install -y`, `uninstall -y` or `fts` without approval (audit A-102). Residual: flags may follow the command, so these prefix rules cannot stop a trailing `-auto-setup`; the skill tells the agent never to pass it unasked.
 
 **Drift guard** (parse-only, in `src/main_test.go`, where every command is registered):
 - The ` ```sh ` blocks hold only plain `dash-cli …` lines.

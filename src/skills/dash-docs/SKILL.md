@@ -28,7 +28,9 @@ docs browser) and returns pages as Markdown. It launches Dash when needed.
 
 3. Load a result's page by its `load_url`. Single-quote the URL in your
    shell whenever it has more than letters, digits and `/.:@_-`: load_urls
-   can hold `?`, `&`, `#`, `(`, `)` and spaces, which zsh and bash expand:
+   can hold `?`, `&`, `#`, `(`, `)` and spaces, which zsh and bash expand.
+   A load_url never holds a `'` (dash-cli encodes it as `%27`), so single
+   quotes are always safe:
 
    ```sh
    dash-cli page http://127.0.0.1:50001/Dash/ezfkjafw/pkg.go.dev/context@go1.27.html -f md
@@ -101,5 +103,8 @@ Install or update this skill from the binary, so it always matches it:
 mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md
 ```
 
-Recommended permission, so each call needs no approval: allow
-`Bash(dash-cli:*)` in `.claude/settings.json`.
+Recommended permissions, so lookups need no approval: allow
+`Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)` and
+`Bash(dash-cli page:*)` in `.claude/settings.json`. Put the command right
+after `dash-cli`, as above, so they match. `install`, `uninstall` and `fts`
+stay behind approval on purpose: they change files or Dash's settings.
