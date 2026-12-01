@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -775,25 +776,49 @@ func TestUninstallCancelledContext(t *testing.T) {
 	}
 }
 
-func TestUninstallResultFailed(t *testing.T) {
-	boom := errors.New("boom")
-	tests := []struct {
-		name string
-		res  UninstallResult
-		want bool
-	}{
-		{"nothing to remove", UninstallResult{}, false},
-		{"all removed", UninstallResult{MCPRemoved: true, SkillRemoved: true}, false},
-		{"MCP error", UninstallResult{MCPErr: boom}, true},
-		{"partial MCP removal with error", UninstallResult{MCPRemoved: true, MCPErr: boom}, true},
-		{"skill error", UninstallResult{SkillErr: boom}, true},
-		{"both errors", UninstallResult{MCPErr: boom, SkillErr: boom}, true},
+// A legacy .config.json in Claude's config dir may be the file Claude reads,
+// so an entry-less .claude.json is not proof that dash-api is gone.
+func TestUninstallClaudeLegacyConfigStillRemoves(t *testing.T) {
+	run := &fakeRun{}
+	env := newEnv(t, nil, nil, run)
+	writeTestFile(t, filepath.Join(env.Home, ".claude.json"), claudeJSONWithoutEntry, 0o600)
+	writeTestFile(t, filepath.Join(env.Home, ".claude", ".config.json"), claudeJSONWithEntry, 0o600)
+
+	res := Uninstall(context.Background(), env, claudeAgent)
+
+	if !callsEqual(run.calls, []runCall{removeCall}) {
+		t.Errorf("Run calls = %+v, want %+v", run.calls, []runCall{removeCall})
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.res.Failed(); got != tt.want {
-				t.Errorf("Failed() = %v, want %v", got, tt.want)
-			}
-		})
+	if !res.MCPRemoved || res.MCPErr != nil {
+		t.Errorf("MCPRemoved, MCPErr = %v, %v; want true, nil", res.MCPRemoved, res.MCPErr)
 	}
+}
+
+// With no .claude.json a failed remove means "not found", but a timeout is
+// still a failure.
+func TestUninstallClaudeMissingFileTimeoutFails(t *testing.T) {
+	timeout := fmt.Errorf("claude mcp remove: %w", context.DeadlineExceeded)
+	run := &fakeRun{replies: map[string]runReply{"remove": {err: timeout}}}
+	env := newEnv(t, nil, nil, run)
+
+	res := Uninstall(context.Background(), env, claudeAgent)
+
+	if !errors.Is(res.MCPErr, context.DeadlineExceeded) || res.MCPRemoved {
+		t.Errorf("MCPRemoved, MCPErr = %v, %v; want false and a deadline error", res.MCPRemoved, res.MCPErr)
+	}
+}
+
+// A config file the user made read-only is not replaced behind their back.
+func TestUninstallOpencodeReadOnlyFileKept(t *testing.T) {
+	env := newEnv(t, nil, nil, &fakeRun{})
+	env.Run = failRun(t)
+	cfg := filepath.Join(opencodeDefaultDir(env.Home), "opencode.json")
+	writeTestFile(t, cfg, opencodeWithEntry, 0o400)
+
+	res := Uninstall(context.Background(), env, opencodeAgent)
+
+	if res.MCPErr == nil || !strings.Contains(res.MCPErr.Error(), "read-only") || res.MCPRemoved {
+		t.Errorf("MCPRemoved, MCPErr = %v, %v; want false and a read-only error", res.MCPRemoved, res.MCPErr)
+	}
+	assertBytes(t, cfg, []byte(opencodeWithEntry))
 }

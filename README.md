@@ -70,8 +70,8 @@ Notes:
 To take it all back out, run `dash-cli uninstall` (`-y` skips the question). For each agent you pick, it:
 
 - removes the `dash-api` MCP server:
-  - Claude Code: `claude mcp remove -s user dash-api`, run only when `~/.claude.json` has that entry (the file itself is only read).
-  - opencode: deletes `mcp.servers.dash-api` from `opencode.json` and `opencode.jsonc`, keeping your comments and formatting.
+  - Claude Code: runs `claude mcp remove -s user dash-api`. It skips this only when `.claude.json` (in `$CLAUDE_CONFIG_DIR` or your home folder) shows no such entry. dash-cli only reads that file and never writes it.
+  - opencode: deletes `mcp.servers.dash-api` from `opencode.json` and `opencode.jsonc`. The rest of the file keeps its comments and formatting, except a comment written directly above the entry, which goes with it. A file you made read-only is left alone.
 - deletes the `dash-docs` skill's `SKILL.md`, and the folder if nothing else is in it.
 
 Like `install`, `uninstall` only finds agents that are on `PATH`.

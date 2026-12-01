@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/tailscale/hujson"
 )
@@ -89,22 +90,30 @@ func removeServer(ctx context.Context, env Env, a Agent) (bool, error) {
 }
 
 // removeClaudeServer runs "claude mcp remove -s user dash-api" unless
-// .claude.json exists, parses and has no top-level mcpServers["dash-api"].
-// The file is only read; Claude's own CLI edits it. A failed remove with no
-// .claude.json at all means there was nothing to remove.
+// .claude.json exists, parses and has no top-level mcpServers["dash-api"],
+// and no legacy .config.json (which Claude may read instead) exists. The
+// files are only read; Claude's own CLI edits them. A failed remove with no
+// .claude.json at all means there was nothing to remove, unless it timed out
+// or was canceled.
 func removeClaudeServer(ctx context.Context, env Env, path string) (bool, error) {
 	cfg, err := claudeJSONPath(env)
 	if err != nil {
 		return false, err
 	}
+	dir, err := claudeConfigDir(env)
+	if err != nil {
+		return false, err
+	}
 	b, err := os.ReadFile(cfg) //nolint:gosec // G304: cfg is Claude's config file, from $CLAUDE_CONFIG_DIR or the home directory; it is only read
 	missing := errors.Is(err, fs.ErrNotExist)
-	if err == nil && !claudeHasServer(b) {
+	_, legacyErr := os.Stat(filepath.Join(dir, ".config.json"))
+	if err == nil && !claudeHasServer(b) && legacyErr != nil {
 		return false, nil
 	}
 
 	if _, err := env.Run(ctx, path, "mcp", "remove", "-s", "user", ServerName); err != nil {
-		if missing {
+		stopped := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+		if missing && !stopped {
 			return false, nil
 		}
 		return false, err
@@ -116,12 +125,12 @@ func removeClaudeServer(ctx context.Context, env Env, path string) (bool, error)
 // $CLAUDE_CONFIG_DIR when it is set (it must be absolute), else in the home
 // directory (not in ~/.claude).
 func claudeJSONPath(env Env) (string, error) {
-	dir, err := claudeConfigDir(env)
+	if env.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		return filepath.Join(env.Home, ".claude.json"), nil
+	}
+	dir, err := claudeConfigDir(env) // checks that it is absolute
 	if err != nil {
 		return "", err
-	}
-	if env.Getenv("CLAUDE_CONFIG_DIR") == "" {
-		dir = env.Home
 	}
 	return filepath.Join(dir, ".claude.json"), nil
 }
@@ -194,9 +203,10 @@ func removeOpencodeServer(path string) (bool, error) {
 
 // replaceFile atomically replaces the file at path, or the file it links to,
 // with data: it writes a temporary file next to the target, syncs it, gives
-// it the target's permissions and renames it over the target. A symlink at
-// path stays a symlink. On failure the target is unchanged and the temporary
-// file is removed.
+// it the target's permissions and owner and renames it over the target. A
+// symlink at path stays a symlink. A target the user made read-only is
+// refused, since a rename would replace it anyway. On failure the target is
+// unchanged and the temporary file is removed.
 func replaceFile(path string, data []byte) (err error) {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -205,6 +215,9 @@ func replaceFile(path string, data []byte) (err error) {
 	info, err := os.Stat(target)
 	if err != nil {
 		return err
+	}
+	if info.Mode().Perm()&0o200 == 0 {
+		return errors.New("file is read-only")
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-*")
 	if err != nil {
@@ -225,6 +238,11 @@ func replaceFile(path string, data []byte) (err error) {
 	}
 	if err = tmp.Chmod(info.Mode().Perm()); err != nil {
 		return err
+	}
+	// Keep the owner, e.g. under sudo; only root can change it, so a failure
+	// for anyone else, who already owns the file, is ignored.
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		_ = tmp.Chown(int(st.Uid), int(st.Gid))
 	}
 	if err = tmp.Close(); err != nil {
 		return err
