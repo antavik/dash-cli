@@ -67,6 +67,15 @@ Notes:
 - `install` looks for agents on `PATH` only, so an agent you run only through a shell alias (such as Claude Code's old `~/.claude/local` install) is not found.
 - Run `install` from an installed `dash-cli`, not from `go run` or a temporary directory: the agents keep calling the path that `install` registers.
 
+To take it all back out, run `dash-cli uninstall` (`-y` skips the question). For each agent you pick, it:
+
+- removes the `dash-api` MCP server:
+  - Claude Code: `claude mcp remove -s user dash-api`, run only when `~/.claude.json` has that entry (the file itself is only read).
+  - opencode: deletes `mcp.servers.dash-api` from `opencode.json` and `opencode.jsonc`, keeping your comments and formatting.
+- deletes the `dash-docs` skill's `SKILL.md`, and the folder if nothing else is in it.
+
+Like `install`, `uninstall` only finds agents that are on `PATH`.
+
 To set things up by hand instead, follow the next two sections.
 
 ## MCP client setup
@@ -124,6 +133,7 @@ dash-cli [flags] <command>
 | `page <load_url> [-offset n]` | Load a documentation page as Markdown content |
 | `fts <identifier>` | Enable full-text search for a docset |
 | `install [-y]` | Add the MCP server and skill to local agents (Claude Code, opencode) |
+| `uninstall [-y]` | Remove the MCP server and skill from local agents |
 | `skill` | Print the agent skill (SKILL.md) |
 | `mcp` | Run the MCP server on stdio |
 

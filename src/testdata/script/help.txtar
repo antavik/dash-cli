@@ -15,6 +15,7 @@ stdout '^  page <load_url> \[-offset n\] +load a documentation page as Markdown 
 stdout '^  search <query> -d id\[,id\] \[-d id\] \[-no-snippets\] \[-limit n\]$'
 stdout '^ +search docsets and snippets$'
 stdout '^  skill +print the agent skill \(SKILL\.md\)$'
+stdout '^  uninstall \[-y\] +remove the MCP server and skill from local agents$'
 stdout '^Environment:$'
 stdout '^  DASH_API_URL   Dash API base URL; skips discovery \(loopback only\)$'
 stdout '^  -auto-setup                 let dash-cli turn on Dash''s API in its preferences$'

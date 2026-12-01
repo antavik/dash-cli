@@ -349,9 +349,9 @@ func TestParseCommandLineInvalid(t *testing.T) {
 // TestParseCommandLine is the parse table of the real commands main.go
 // imports (glinet-cli's pattern). Only parsing runs here, never an action.
 func TestParseCommandLine(t *testing.T) {
-	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp", "install"} {
+	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp", "install", "uninstall"} {
 		if _, ok := cmd.Lookup(name); !ok {
-			t.Fatalf("command %q is not registered: main.go must blank-import src/cmd/%s", name, name)
+			t.Fatalf("command %q is not registered: main.go must blank-import the src/cmd package that registers it", name)
 		}
 	}
 	const u = "http://127.0.0.1:1/Dash/x/page.html#frag"
@@ -387,6 +387,7 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"-f", "markdown", "mcp"}, wantFormat: "markdown"},
 		{args: []string{"-timeout", "100ms", "mcp", "-v", "-auto-setup"}},
 		{args: []string{"install", "-y"}},
+		{args: []string{"uninstall", "-y"}},
 
 		// Invalid.
 		{args: []string{"docsets", "extra"}, wantErr: true},
@@ -405,6 +406,7 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"mcp", "x"}, wantErr: true},
 		{args: []string{"mcp", "-format", "markdown", "x"}, wantErr: true},
 		{args: []string{"install", "x"}, wantErr: true},
+		{args: []string{"uninstall", "x"}, wantErr: true},
 		// An unknown flag on each command, including another command's flag.
 		{args: []string{"docsets", "-bogus"}, wantErr: true},
 		{args: []string{"docsets", "-limit", "5"}, wantErr: true},

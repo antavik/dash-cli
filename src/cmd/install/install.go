@@ -1,6 +1,8 @@
-// Package install implements "dash-cli install": add the dash-api MCP server
-// and the dash-docs skill to the coding agents found on PATH, after showing
-// what it will do and asking which agents to install into.
+// Package install implements "dash-cli install" and "dash-cli uninstall".
+// install adds the dash-api MCP server and the dash-docs skill to the coding
+// agents found on PATH; uninstall removes them again. Both show the agents
+// they found and what they will do, then ask which agents to change. The two
+// commands share one package because they share that prompt.
 package install
 
 import (
@@ -80,17 +82,22 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 	if len(found) == 0 {
 		return errors.New("no supported agents found (looked for claude and opencode on PATH)")
 	}
-	list(stdio.Out, env.Exe, found, missing)
+	list(stdio.Out, found, missing)
+	fmt.Fprintf(stdio.Out, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q.\n",
+		inst.ServerName, env.Exe, inst.ServerName, inst.SkillName)
 
 	selected := all(len(found))
 	if !yes {
 		var ok bool
-		selected, ok, err = ask(ctx, stdio, len(found))
+		selected, ok, err = ask(ctx, stdio, len(found), question)
 		if err != nil || !ok {
 			return err
 		}
 	}
-	return installSelected(ctx, stdio.Out, env, found, selected)
+	return applySelected(ctx, stdio.Out, found, selected, "install", func(a inst.Agent) (string, bool) {
+		r := inst.Install(ctx, env, a)
+		return resultLine(r), r.Failed()
+	})
 }
 
 // runFunc is the type of inst.Env.Run.
@@ -119,9 +126,9 @@ func detect(ctx context.Context, env inst.Env) (found []inst.Agent, missing []st
 	return found, missing
 }
 
-// list prints the numbered found agents, the missing ones and what each
-// selected agent gets.
-func list(w io.Writer, exe string, found []inst.Agent, missing []string) {
+// list prints the numbered found agents and the missing ones. Each command
+// prints what a selected agent gets or loses after it.
+func list(w io.Writer, found []inst.Agent, missing []string) {
 	fmt.Fprintln(w, "Found agents:")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for i, a := range found {
@@ -135,8 +142,6 @@ func list(w io.Writer, exe string, found []inst.Agent, missing []string) {
 	if len(missing) > 0 {
 		fmt.Fprintf(w, "Not found on PATH: %s\n", strings.Join(missing, ", "))
 	}
-	fmt.Fprintf(w, "\nEach selected agent gets the MCP server %q (%s mcp), replacing any existing %q entry, and the skill %q.\n",
-		inst.ServerName, exe, inst.ServerName, inst.SkillName)
 }
 
 // answer is one line read from stdin, or the error that ended the input.
@@ -145,13 +150,14 @@ type answer struct {
 	err  error
 }
 
-// ask prompts until it gets a valid answer and returns which of the n found
-// agents to install into. ok is false, with a message printed, when the user
-// declines or stdin ends without an answer. A done ctx returns ctx.Err().
+// ask prints question until it gets a valid answer and returns which of the
+// n found agents to change. ok is false, with a message printed, when the
+// user declines or stdin ends without an answer. A done ctx returns
+// ctx.Err().
 //
 // One goroutine reads stdin for the whole prompt, so a read blocked when ctx
 // is done never swallows a later answer; it ends at the next line or EOF.
-func ask(ctx context.Context, stdio cmd.IO, n int) ([]bool, bool, error) {
+func ask(ctx context.Context, stdio cmd.IO, n int, question string) ([]bool, bool, error) {
 	answers := make(chan answer)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -167,7 +173,7 @@ func ask(ctx context.Context, stdio cmd.IO, n int) ([]bool, bool, error) {
 		}
 		switch {
 		case errors.Is(a.err, io.EOF):
-			fmt.Fprintln(stdio.Out, "\nNo answer; nothing installed. Pass -y to install without asking.")
+			fmt.Fprintln(stdio.Out, "\nNo answer; nothing changed. Pass -y to skip the question.")
 			return nil, false, nil
 		case a.err != nil:
 			return nil, false, fmt.Errorf("read answer: %w", a.err)
@@ -175,7 +181,7 @@ func ask(ctx context.Context, stdio cmd.IO, n int) ([]bool, bool, error) {
 		selected, ok, valid := parseAnswer(a.line, n)
 		if valid {
 			if !ok {
-				fmt.Fprintln(stdio.Out, "Nothing installed.")
+				fmt.Fprintln(stdio.Out, "Nothing changed.")
 			}
 			return selected, ok, nil
 		}
@@ -241,9 +247,12 @@ func all(n int) []bool {
 	return selected
 }
 
-// installSelected installs into each selected agent in order, printing one
-// result line per agent, and fails if any agent had a failed step.
-func installSelected(ctx context.Context, w io.Writer, env inst.Env, found []inst.Agent, selected []bool) error {
+// applySelected runs do on each selected agent in order, printing the result
+// line it returns, and fails if do reported a failure for any agent. verb
+// names the command in the error, e.g. "install failed for 1 agent(s)".
+func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selected []bool, verb string,
+	do func(inst.Agent) (line string, failed bool),
+) error {
 	failed := 0
 	for i, a := range found {
 		if !selected[i] {
@@ -252,19 +261,19 @@ func installSelected(ctx context.Context, w io.Writer, env inst.Env, found []ins
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		r := inst.Install(ctx, env, a)
-		fmt.Fprintln(w, resultLine(r))
-		if r.Failed() {
+		line, bad := do(a)
+		fmt.Fprintln(w, line)
+		if bad {
 			failed++
 		}
 	}
 	// A cancel during the last agent shows only in its failed steps; report
 	// it as a cancel, so the exit code is 130 wherever Ctrl-C landed.
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("install failed for %d agent(s): %w", failed, err)
+		return fmt.Errorf("%s failed for %d agent(s): %w", verb, failed, err)
 	}
 	if failed > 0 {
-		return fmt.Errorf("install failed for %d agent(s)", failed)
+		return fmt.Errorf("%s failed for %d agent(s)", verb, failed)
 	}
 	fmt.Fprintln(w, "Restart running agent sessions to load the changes.")
 	return nil

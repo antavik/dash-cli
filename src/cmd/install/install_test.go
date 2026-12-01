@@ -295,7 +295,7 @@ func TestAnswers(t *testing.T) {
 		},
 		{
 			name: "n installs nothing", input: "n\n",
-			wantOut:    []string{"Nothing installed."},
+			wantOut:    []string{"Nothing changed."},
 			wantNotOut: []string{"Restart running agent sessions"},
 		},
 		{
@@ -313,7 +313,7 @@ func TestAnswers(t *testing.T) {
 		},
 		{
 			name: "no answer installs nothing", input: "",
-			wantOut:    []string{"No answer; nothing installed. Pass -y to install without asking."},
+			wantOut:    []string{"No answer; nothing changed. Pass -y to skip the question."},
 			wantNotOut: []string{"Restart running agent sessions"},
 		},
 	}

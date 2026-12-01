@@ -538,6 +538,7 @@ Commands:
   search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]
                                               search docsets and snippets
   skill                                       print the agent skill (SKILL.md)
+  uninstall [-y]                              remove the MCP server and skill from local agents
 
 Environment:
   DASH_API_URL   Dash API base URL; skips discovery (loopback only)
@@ -780,6 +781,10 @@ Clients without a shell use MCP.
 - The registered `<dash-cli>` path is the `PATH` entry when it is the same file as `os.Executable()` (a stable Homebrew symlink), and otherwise `os.Executable()`. Temporary paths (`$TMPDIR`, `/tmp`, `go-build`) are refused.
 - The skill is written to `$CLAUDE_CONFIG_DIR|~/.claude/skills/dash-docs/SKILL.md` and `$XDG_CONFIG_HOME|~/.config/opencode/skills/dash-docs/SKILL.md`. opencode also reads `~/.claude/skills`.
 - Each agent's two steps run independently. If any step fails, the command exits 1.
+- **`dash-cli uninstall`** reverses `install`. It is registered from the same package, `src/cmd/install`, so both commands share the prompt and the loop that runs over the agents. It never needs the dash-cli path.
+  - Claude Code: `claude mcp remove -s user dash-api`. It is skipped when `.claude.json` (only read, never written) parses and has no `dash-api` entry. `claude mcp get`/`list` are not used, because they health-check the servers, which would start `dash-cli mcp`.
+  - opencode has no `mcp remove`. dash-cli removes `/mcp/servers/dash-api` from both `opencode.json` and `opencode.jsonc` itself, using `github.com/tailscale/hujson` so comments are kept. It writes through a temp file and a rename onto the symlink-resolved target, keeping the file's mode. Each file is handled on its own, so the result can be a partial success.
+  - Skill: removes `SKILL.md`, then its directory only if that is a real, empty directory.
 - Tests never run the real agent CLIs: every side effect goes through `install.Env`, and test `TestMain`s and `setupScript` limit `PATH`, `HOME` and the config directories to temporary locations.
 
 **Content:**
