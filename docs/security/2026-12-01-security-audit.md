@@ -3,7 +3,7 @@
 Pre-release security audit of dash-cli, done before the first public release. This report covers what was reviewed, how, what was found, and what was fixed or accepted.
 
 - **Code audited:** branch `antavik/a-102-security-check`, starting from `d666082`, which includes the A-100 install/uninstall and A-101 performance work.
-- **Fixes:** commits `c540002`..`e38c2e1` on the same branch.
+- **Fixes:** commits `c540002`..`09379ff` on the same branch.
 - **Toolchain:** Go 1.27.4, macOS (Apple silicon).
 - **Real Dash:** never contacted. Every reproduction ran against a fake Dash on loopback, in a scratch copy of the repository.
 
@@ -17,7 +17,7 @@ There are no Critical or High findings. Five Medium findings were found and all 
 4. **No build provenance.** Releases carried no signed provenance.
 5. **Nested-quote and nested-list amplification, and a section-root bypass of the conversion guard.** Both were found in the final review of the fixes.
 
-Most Low findings are fixed. The rest are accepted, each with a reason, or are listed as actions for the maintainer. `make lint test` passes with total coverage 95.9% (95.4% before), and govulncheck reports no vulnerabilities.
+Most Low findings are fixed. The rest are accepted, each with a reason, or are listed as actions for the maintainer. `make lint test` passes with total coverage 95.8% (95.4% before), and govulncheck reports no vulnerabilities.
 
 ## Scope and threat model
 
@@ -46,7 +46,7 @@ Out of scope: Dash itself, the agents (Claude Code, opencode, Claude Desktop), a
    - install and uninstall;
    - the MCP server, CLI and rendering;
    - supply chain and CI.
-3. **Plan and fix review:** an adversarial plan review over three cycles, which found the table-plugin issue (N6) and two bypasses of the first conversion guard. Then a final review of the implementation over up to three cycles, which found N7, a section-root bypass of the guard, a false positive in the table bound, alternating-joiner smuggling and a release-check gap.
+3. **Plan and fix review:** an adversarial plan review over three cycles, which found the table-plugin issue (N6) and two bypasses of the first conversion guard. Then a final review of the implementation over up to three cycles, which found N7, a section-root bypass of the guard, a false positive in the table bound, alternating-joiner smuggling and a release-check gap; and, in its last cycle, that the converter's pre-render passes reshape the DOM after the guard has checked it (N8).
 4. **Verification:** every fix is test-first (RED, then GREEN), and every reproduced denial-of-service payload was re-run against the fixed code.
 
 ## Findings
@@ -60,6 +60,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
 | N1 | **Quadratic HTML-to-Markdown conversion.** html-to-markdown v2.5.2's unescaper (`escape.isImageOrLinkStartBracket`) scans from every escaped `[` to the next `]` or newline across the whole rendered page. 128 KiB of `[` took 4.3 s; a 16 MiB page would take about 20 h. Conversion ran outside `-timeout`, and the CLI ignored a second Ctrl-C. | CWE-407, CWE-400 | Fixed, `46ed913` and `a1697c2` |
 | N6 | **Table plugin amplification.** colspan and rowspan are not clamped, short rows are padded to the widest row, and cells are padded to their column's width. A 60-byte `<td colspan=2000 rowspan=2000>` produced 16 MB of output and 1.4 GB of allocations; a 160 KB page allocated 5.4 GB; a colspan of 100000 means an out-of-memory crash. Plan review also found span integer overflow, table elements nesting inside `<svg>`/`<math>`, rendered `<template>` content, and quadratic `slices.Insert` on span cells. | CWE-400, CWE-770, CWE-190 | Fixed, `46ed913` |
 | N7 | **Nested-quote and nested-list amplification.** Each `<blockquote>` level prefixes every output line with `> `, and each list level indents every line by its marker width (up to 21 columns for `<ol start=1000000000000000000>`). 200 nested blockquotes turned 18 KB into 1.6 MB in 1.1 s; 100 nested big-start lists turned 23 KB into 8.4 MB in 2.4 s. Separately, a load_url fragment could make a `<script>` or `<template>` the section root: the guard skipped it, but the converter rendered its children unguarded. | CWE-400, CWE-407 | Fixed, `e38c2e1` |
+| N8 | **The converter rewrites the DOM after the guard has checked it.** Its pre-render passes (merging adjacent bold/italic, unwrapping redundant elements) climb past the section root, so a `<b>` after the section was merged in unchecked (64 KiB of `[` took 1.1 s). They can also move shallow content into deep list nesting, and they rename nested headings to `<strong>`. Separately, rows that rowspan creates were not charged to the nesting model (3 KB rendered 22 MB). Several of these passes are quadratic in DOM depth. | CWE-400, CWE-407 | Fixed, `09379ff` |
 | S1 | **Release cache poisoning.** setup-go's cache was on by default. It was saved by the `checks` job, which runs third-party linters and tests, and restored into the `release` build. | CWE-494, CWE-829 | Fixed, `6c9c557` |
 | S2 | **No build provenance.** Releases had no attestation, and `checksums.txt` was unsigned and stored next to the archives. | Scorecard Signed-Releases | Fixed, `6c9c557` (needs a public repo) |
 
@@ -68,6 +69,7 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
   - colspan and rowspan above 1000 are clamped. Table elements inside svg/math are refused. `<template>` is dropped. Table cells use minimal padding.
   - The pass adds about 1% to conversion time. The real fixture pages are thousands of times under the caps.
   - The pass also models the per-line prefix of nested quotes and lists (output and work), and refuses nesting deeper than 64. A removed element never matches a section anchor, and nothing is rendered for one. The table bound uses the widest row plus the largest concurrent rowspan cover, so long legitimate tables are not refused.
+  - `ToMarkdown` detaches the section root before converting, so no pass can reach outside it. The guard runs a second time as the last pre-render step, on the DOM that is actually rendered. Element depth is capped at 256 (the HTML parser already stops at 512). Bold, italic and headings count as per-line containers, and table rows count toward nesting.
   - LoadPage reports `Failed`, "The page is too complex to convert to Markdown.". A second SIGINT or SIGTERM now ends the process.
   - Measured after the fix:
 
@@ -81,6 +83,9 @@ Severity follows the usual CVSS-style reading for a local tool: who the attacker
     | 200 nested blockquotes | 1.6 MB in 1.1 s | rejected in µs |
     | 100 nested `<ol start=1e18>` | 8.4 MB in 2.4 s | rejected in µs |
     | `<script id=x>` section root | converted unguarded | renders nothing |
+    | `<b>` merged in from after the section | 1.1 s for 64 KiB | not merged; 5 bytes in 67 µs |
+    | 20 nested lists × 50 rowspan tables | 22 MB | rejected in 30 µs |
+    | Merge into deep nesting after the first check | 1.4 MB per 11 KB | rejected by the re-check |
     | Span overflow | — | clamped |
 
 - **S1.** `cache: false` and `check-latest: true` on both jobs in release.yml.
@@ -129,7 +134,11 @@ Also fixed: the MCP server instructions now tell clients to treat search results
 | Install | Install still replaces any existing `dash-api` entry. | By design: it takes over the entry of the Python server it replaces. The prompt says so. |
 | I3 | One malformed JSON-RPC frame ends the MCP session. | SDK behaviour; only the client controls the stream. |
 | I4 | Panics in dev builds print local paths to stderr. | Release builds use `-trimpath`; the client only ever sees "internal error". |
-| Residual | Conversion still ignores `-timeout`, and other library hot spots may exist. | About 40 other escape patterns were measured and are linear. The guard bounds the known ones. An upstream fix to html-to-markdown is recommended (see below). |
+| Residual | Conversion still ignores `-timeout`, and other library hot spots may exist. | About 40 other escape patterns were measured and are linear. The guard bounds the known ones, and checks both the input and the DOM the converter renders. html-to-markdown has several amplification paths; an upstream fix is recommended (see below). For defence in depth, conversion could later run in a child process with CPU and memory limits. |
+| Residual | The guard's line charge is exact rather than over-counted for a few shapes (text followed by an empty `<pre>`), and text copying per nesting level is charged once per level. | Depth (64 containers, 256 elements) and the output and work caps still bound these, to about a second of work. |
+| Residual | `html.Parse` is quadratic in the open-element stack for runs of block elements such as `<div>`×N. This happens before the guard runs. | The parser's 512-element nesting limit bounds it. Out of the guard's reach; a token pre-scan would be needed. |
+| Residual | `Printable` keeps a few default-ignorable code points that are not format characters (U+17B4/17B5, U+FFF0–FFF8, U+2065, unassigned U+E0080–E0FFF), and one variation selector per visible character. | A low-bandwidth hidden channel; the Unicode-tags channel that LLMs actually read is closed. Candidate follow-up: delete `Other_Default_Ignorable_Code_Point`. |
+| Residual | An anchor inside a `<template>` still matches a section, which can show hidden template content. | Not a guard bypass: the guard walks that content. Follow-up. |
 | Residual | Dash's health check and the doc port can be imitated by another local process. | Already accepted in design §10.2 and §13. |
 | S17 | Test fixtures contain third-party documentation HTML. | Licensing hygiene, not security. They are not in the binary (checked). |
 | S18 | macOS binaries are not notarized. | Documented in the README; provenance (S2) is the cheap substitute. |
