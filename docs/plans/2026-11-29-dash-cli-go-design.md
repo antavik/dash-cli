@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.6** (a single-entry cache of the converted page Markdown in `LoadPage`; see §10.1 and §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.7** (A-102 security audit fixes; see §17 and docs/security/2026-12-01-security-audit.md) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -174,7 +174,8 @@ type Client struct{ base url.URL; hc *http.Client }
 func New(base url.URL, rt http.RoundTripper) *Client // always wraps rt in the policy client (§7.1)
 func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]byte, error) // the only sender: c.hc, LimitReader, classify; body of a 200
 func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) // do on c.base + path + rawQuery
-func Printable(s string) string // replaces control and bidi runes with '?'; keeps '\n' and '\t' (§12)
+func Printable(s string) string // controls and bidi runes → '?'; other invisible format runes deleted; keeps '\n' and '\t' (§12)
+func IsUnprintable(r rune) bool  // the rune rule Printable and the load_url policy share
 func NewTransport() *http.Transport // clone of http.DefaultTransport with Proxy = nil; the Service builds one and shares it
 
 // health.go
@@ -644,7 +645,7 @@ A trailing `/` is allowed.
 - When Dash is down, `LoadPage` launches it (a side effect), but the new Dash has no doc server until a search, so an old `load_url` still ends with the stale hint.
 - When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: by default it fails `Unavailable` after the poll, and with `-auto-setup` it writes the API pref first.
 
-**What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` rejects ASCII control characters in the query, but C1 and bidi controls written as UTF-8 pass, and the query is sent as is; Dash's own pages ignore unknown parameters. Every URL that ends up in an error message goes through `Printable`.
+**What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` rejects ASCII control characters in the query; since A-102 every other query byte outside RFC 3986's query characters (space, non-ASCII, `"<>\^`{|}`) is percent-encoded, so the request line stays clean, and a decoded path holding a control or invisible character is refused. Dash's own pages ignore unknown parameters. Every URL that ends up in an error message goes through `Printable`.
 
 **`FuzzCheck`:**
 - Seeds: every case above, plus `/Dash/../docsets/enable_fts`, `/Dash/%2e%2e/…`, `/Dash/..%2F…`, `/Dash/%252e%252e/…`, `/Dash/%c0%ae%c0%ae/…` and backslash variants.
@@ -666,7 +667,7 @@ A trailing `/` is allowed.
 
 - **Config:** global flags live in `config.Config` (glinet style). Each command copies them into its own FlagSet. There are no other globals, and `init()` does nothing but register commands.
 - **Logging:** slog text output to stderr, with fields `op`, `duration`, `status` and `discovery_step`. `-v` turns on debug level.
-- **Sanitizing:** `dashapi.Printable` runs on all Dash-provided text before it reaches JSON, Markdown or stderr. It replaces control characters (C0, DEL and C1, i.e. `unicode.IsControl`, except `\n` and `\t`) and bidi controls with `?`, and an invalid UTF-8 byte with U+FFFD, which blocks terminal-escape and bidi injection. glinet-cli's version also replaces newlines; ours keeps them because Dash text and page content can be multi-line. The Service runs the converted page Markdown through the same function.
+- **Sanitizing:** `dashapi.Printable` runs on all Dash-provided text before it reaches JSON, Markdown or stderr. It replaces control characters (C0, DEL and C1, i.e. `unicode.IsControl`, except `\n` and `\t`) and bidi controls with `?`, and an invalid UTF-8 byte with U+FFFD, which blocks terminal-escape and bidi injection. Since A-102 it also deletes the other invisible format runes (Unicode tag characters, zero-width space, BOM, word joiners, the variation-selector supplement, Hangul fillers; ZWJ and ZWNJ are kept), maps U+2028/U+2029 to a space and collapses runs of variation selectors and of joiners, so docset text can't hide instructions from the reader that an agent still reads. A search result's `load_url` carries `'` as `%27`. glinet-cli's version also replaces newlines; ours keeps them because Dash text and page content can be multi-line. The Service runs the converted page Markdown through the same function.
 - **Versioning:** `main.version` is set via ldflags and passed through `config.Config.Version` to `mcpserver`. SemVer.
 
 ## 13. Security summary
@@ -904,3 +905,10 @@ The order is strict: M0 → M1 → M2 → M3 → M4. If a spike result or a revi
 - **Reading a page in chunks converted it once per chunk.** `LoadPage` re-parsed and re-converted the whole page on every call and kept only the requested chunk: 5 chunks of the benchmark page cost about 80 ms, 100 MB and 1.9M allocations.
 - **A single-entry cache of the converted Markdown (§10.1).** The key is the checked URL plus the anchor, so two sections of one page don't share an entry; a `maphash` digest and the length of the fetched body validate it. It is set only when more chunks follow and cleared after the last one, so it holds at most one page's Markdown and nothing once a read is done. The same 5 chunks now cost about 17 ms, 21 MB and 0.37M allocations.
 - **Every call still runs discovery and fetches the page** (the user's discovery-first decision). The cache saves the conversion, never the request: a page that changed is converted again, and a page that is gone fails with the stale-URL hint instead of being served from the cache.
+
+### v7.6 → v7.7 (A-102 security audit)
+The full report, with every finding, its severity and status, is docs/security/2026-12-01-security-audit.md. Design changes:
+- **Page conversion is bounded (§10.1).** `page.ToMarkdown` runs an O(n) pass before converting that over-estimates html-to-markdown's bracket scan (quadratic in unmatched `[`) and the table plugin's work (cells, span inserts) and returns `ErrTooComplex` above fixed caps. Spans above 1000 are clamped, table elements in svg/math are refused, `<template>` is dropped and table cells use minimal padding. `LoadPage` reports Failed "The page is too complex to convert to Markdown."; a second SIGINT/SIGTERM ends the process.
+- **Sanitizing (§12)** deletes invisible format runes; the load_url policy (§10.2) refuses them in the path and percent-encodes the query; the echoed load_url and identifier go through `Printable`.
+- **MCP arguments (§8.3)** are decoded with encoding/json/v2 (exact keys, duplicates refused) after a 64 KiB cap; the server instructions say tool output is third-party data.
+- **Install (§14.5):** uninstall removes only entries dash-cli added; install and uninstall refuse to run under sudo; the skill recommends read-only Bash rules.
