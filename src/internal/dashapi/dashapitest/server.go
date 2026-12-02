@@ -34,8 +34,7 @@ func NewServer(t testing.TB, h Handlers) *Server {
 		_, _ = w.Write(rep.body)
 	}))
 	t.Cleanup(func() {
-		// Closing the connections first ends the context of a request held
-		// by Block, so Close does not wait on it.
+		// Close connections first so a request held by Block can't stall Close.
 		srv.CloseClientConnections()
 		srv.Close()
 	})

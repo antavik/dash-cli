@@ -8,9 +8,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// Runner runs one of the two macOS tools discovery needs ("open" or
-// "defaults") and returns its combined stdout and stderr. It is the only
-// interface seam of the package; tests replace it with a fake.
+// Runner runs "open" or "defaults" for discovery and returns the combined
+// stdout and stderr. It is the package's only interface seam; tests fake it.
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) (combinedOutput []byte, err error)
 }
@@ -22,8 +21,8 @@ type ExecRunner struct {
 	Defaults string
 }
 
-// Run runs the tool for name, which must be "open" or "defaults", without a
-// shell. The output is captured, never inherited, so it cannot reach stdout.
+// Run runs the tool for name without a shell. The output is captured, never
+// inherited, so it cannot reach stdout.
 func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	var path string
 	switch name {
@@ -34,7 +33,7 @@ func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byt
 	default:
 		return nil, fmt.Errorf("runner: unknown command %q", name)
 	}
-	// An empty path fails in exec ("exec: no command") and runs nothing.
+	// An empty path fails in exec and runs nothing.
 	out, err := exec.CommandContext(ctx, path, args...).CombinedOutput() //nolint:gosec // G204: path is a fixed absolute path set at start-up
 	if err != nil {
 		return out, fmt.Errorf("runner: %s: %w", name, err)
@@ -42,8 +41,7 @@ func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byt
 	return out, nil
 }
 
-// UnsupportedRunner is used off macOS, where Dash cannot be launched or set
-// up: every Run fails with Unavailable and the hint to set the API URL.
+// UnsupportedRunner is used off macOS, where Dash cannot be launched or set up.
 type UnsupportedRunner struct{}
 
 // Run always returns an Unavailable *dashapi.Error.

@@ -6,8 +6,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// search renders the warning as an italic first line, the header, then one
-// list item per result:
+// search renders the warning in italics, the header, then one item per
+// result:
 //
 //	_Nothing found._
 //

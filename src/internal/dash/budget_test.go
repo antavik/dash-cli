@@ -8,9 +8,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// tok returns a string whose compact JSON encoding ("..." with the quotes)
-// is exactly 4*n bytes long, so estimate(tok(n)) == n. tok(0) is "", whose
-// JSON ("") is 2 bytes and estimates to 0 tokens.
+// tok returns a string whose compact JSON (quotes included) is exactly 4*n
+// bytes, so estimate(tok(n)) == n. tok(0) is "", which estimates to 0.
 func tok(n int) string {
 	if n == 0 {
 		return ""
@@ -85,9 +84,8 @@ func TestTruncate(t *testing.T) {
 			wantKept: nil,
 		},
 		{
-			// The per-item sum is 6. The JSON of the whole list would be 28
-			// bytes (7 tokens) because of the brackets and commas; Python sums
-			// per item, so all three fit.
+			// The whole list's JSON would be 7 tokens, but Python sums per
+			// item (6), so all three fit.
 			name:     "exact fit counts per item",
 			items:    []string{tok(2), tok(2), tok(2)},
 			budget:   6,
@@ -114,8 +112,7 @@ func TestTruncate(t *testing.T) {
 			wantTruncated: true,
 		},
 		{
-			// Python breaks at the first item that does not fit; a later,
-			// smaller item is not kept.
+			// A later, smaller item is dropped too, as in Python.
 			name:          "stops at the first item that does not fit",
 			items:         []string{tok(2), tok(5), tok(1)},
 			budget:        4,
@@ -170,8 +167,7 @@ func TestTruncate(t *testing.T) {
 }
 
 func TestTruncateDocsets(t *testing.T) {
-	// The generic works on the real list type: each docset is costed by its
-	// own compact JSON, as Service does for the list budget.
+	// Each docset is costed by its own compact JSON, as Service does.
 	d := dashapi.Docset{Name: "Go", Identifier: "go", Platform: "go", FullTextSearch: "enabled"}
 	per := estimate(d)
 	if per <= 0 {

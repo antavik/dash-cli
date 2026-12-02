@@ -6,7 +6,7 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// docsets renders the header, then one list item per docset:
+// docsets renders the header, then one item per docset:
 //
 //	3 results
 //

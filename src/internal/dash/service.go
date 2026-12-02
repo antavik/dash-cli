@@ -14,63 +14,52 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// defaultOpTimeout is the per-operation deadline when Options.OpTimeout is
-// zero (design §5.2).
 const defaultOpTimeout = 30 * time.Second
 
-// Options configure a Service. The zero value of each field is usable.
 type Options struct {
-	// BaseURL is the -api-url / DASH_API_URL override; "" means discover.
-	// It must be http on a loopback host with a numeric port and an empty
-	// path; localhost becomes 127.0.0.1.
+	// BaseURL is the -api-url / DASH_API_URL override; "" means discover. It
+	// must be http://<loopback>:<port>; localhost becomes 127.0.0.1.
 	BaseURL string
 	// StatusFile is Dash's status.json, read on every discovery probe.
 	StatusFile string
-	// AutoLaunch and AutoSetup allow discovery to start Dash and to enable
-	// its API.
+	// AutoLaunch and AutoSetup let discovery start Dash and enable its API.
+	// Without AutoSetup no defaults command runs.
 	AutoLaunch, AutoSetup bool
-	// OpTimeout is the deadline of one operation, discovery included. Zero
-	// means 30s.
+	// SetappApps are the possible Setapp Dash paths. Only if one exists does
+	// AutoSetup touch com.kapeli.dash-setapp's pref.
+	SetappApps []string
+	// OpTimeout bounds one operation, discovery included; zero means 30s.
 	OpTimeout time.Duration
-	// Runner runs open and defaults for discovery. nil means
-	// UnsupportedRunner.
+	// Runner runs open and defaults; nil means UnsupportedRunner.
 	Runner Runner
-	// Transport carries every request. nil means one dashapi.NewTransport,
-	// built in New and shared by all clients.
+	// Transport carries every request; nil means a shared dashapi.NewTransport.
 	Transport http.RoundTripper
-	// Logger gets one Debug record per operation and the discovery steps.
-	// nil discards.
+	// Logger gets operation and discovery-step Debug records; nil discards.
 	Logger *slog.Logger
 }
 
-// Service runs the operations both front ends call. It is safe to call from
-// several goroutines at once.
 type Service struct {
-	// opts has its defaults filled in by New: Runner, Transport and Logger
-	// are never nil.
+	// opts has Runner, Transport and Logger filled in by New.
 	opts   Options
 	budget int // tokens per copy of a result; tests may lower it
+	// markdown is pageMarkdown; tests replace it to count or fail conversions.
+	pages    *pageCache
+	markdown func(body []byte, anchor string) (string, error)
 	// override is the client for Options.BaseURL; nil in discovery mode.
 	override *dashapi.Client
-	// sem (capacity 1) runs one discovery cycle at a time. A caller takes
-	// it with a select on sem and on its own ctx.Done().
+	// sem (capacity 1) serializes discovery cycles.
 	sem chan struct{}
-	// latchedUntil ends the latch a failed cycle trips, and latchErr is that
-	// cycle's error, which latched calls return as is (a *dashapi.Error is
-	// never changed once made). Both are read and written only while
-	// holding sem.
+	// latchedUntil and latchErr record a failed cycle; latched calls return
+	// latchErr as is. Both are accessed only while holding sem.
 	latchedUntil time.Time
 	latchErr     *dashapi.Error
-	// mu guards the health cache: healthyPort is the last port that passed
-	// GET /health, at healthyAt (zero when there is no entry). mu is never
-	// held across I/O. Override mode never touches the cache.
+	// mu guards the health cache (the last port to pass GET /health, and when)
+	// and is never held across I/O. Override mode never uses the cache.
 	mu          sync.Mutex
 	healthyPort int
 	healthyAt   time.Time
 }
 
-// New returns a Service for opts with the defaults filled in. Its only error
-// is an invalid BaseURL.
 func New(opts Options) (*Service, error) {
 	if opts.OpTimeout == 0 {
 		opts.OpTimeout = defaultOpTimeout
@@ -85,9 +74,11 @@ func New(opts Options) (*Service, error) {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
 	s := &Service{
-		opts:   opts,
-		budget: perCopyBudget,
-		sem:    make(chan struct{}, 1),
+		opts:     opts,
+		budget:   perCopyBudget,
+		pages:    newPageCache(),
+		markdown: pageMarkdown,
+		sem:      make(chan struct{}, 1),
 	}
 	if opts.BaseURL != "" {
 		base, err := parseBaseURL(opts.BaseURL)
@@ -99,8 +90,6 @@ func New(opts Options) (*Service, error) {
 	return s, nil
 }
 
-// parseBaseURL checks the override URL and returns it rebuilt from its
-// checked parts, with localhost as 127.0.0.1.
 func parseBaseURL(raw string) (url.URL, error) {
 	invalid := func(reason string) (url.URL, error) {
 		return url.URL{}, fmt.Errorf("invalid Dash API URL %q: %s", dashapi.Printable(raw), reason)
@@ -133,10 +122,9 @@ func parseBaseURL(raw string) (url.URL, error) {
 	return url.URL{Scheme: "http", Host: net.JoinHostPort(ip, port)}, nil
 }
 
-// withDash finds Dash and runs fn with a client bound to it, under the
-// OpTimeout deadline. op names the operation in logs. The error follows the
-// contract of every operation: nil, a *dashapi.Error, or context.Canceled
-// when the caller cancelled; anything else is wrapped as Failed.
+// withDash runs fn with a client for Dash under the OpTimeout deadline. It
+// returns nil, a *dashapi.Error, or context.Canceled when the caller
+// cancelled; any other error is wrapped as Failed.
 func (s *Service) withDash(ctx context.Context, op string, fn func(context.Context, *dashapi.Client) error) error {
 	start := time.Now()
 	opCtx, cancel := context.WithTimeout(ctx, s.opts.OpTimeout)
@@ -151,10 +139,9 @@ func (s *Service) withDash(ctx context.Context, op string, fn func(context.Conte
 	return err
 }
 
-// run resolves Dash and calls fn. When the probe skipped the health check
-// and fn's error is Unavailable (Dash quit since the cached check), run
-// resolves and calls fn once more, starting with a real health check
-// (design §6.2). There is no other retry.
+// run resolves Dash and calls fn. If the probe trusted the health cache and
+// fn fails with Unavailable (Dash quit since), run tries once more with a real
+// health check (design §6.2). There is no other retry.
 func (s *Service) run(ctx context.Context, fn func(context.Context, *dashapi.Client) error) error {
 	skipped, err := s.attempt(ctx, fn)
 	var de *dashapi.Error
@@ -165,9 +152,8 @@ func (s *Service) run(ctx context.Context, fn func(context.Context, *dashapi.Cli
 	return err
 }
 
-// attempt resolves Dash and calls fn once. skipped is resolve's: the probe
-// trusted the health cache. A failed fn clears the health cache entry,
-// except in override mode, which never touches the cache.
+// attempt resolves Dash and calls fn once. A failed fn clears the health
+// cache, except in override mode.
 func (s *Service) attempt(ctx context.Context, fn func(context.Context, *dashapi.Client) error) (skipped bool, err error) {
 	c, skipped, err := s.resolve(ctx)
 	if err != nil {
@@ -179,8 +165,8 @@ func (s *Service) attempt(ctx context.Context, fn func(context.Context, *dashapi
 	return skipped, err
 }
 
-// contract maps err to the error contract. opCtx tells a deadline or a
-// cancellation from an error that only mentions one.
+// contract maps err to the error contract. opCtx tells a real deadline or
+// cancellation from an error that merely wraps one.
 func (s *Service) contract(opCtx context.Context, err error) error {
 	if err == nil {
 		return nil
@@ -204,7 +190,6 @@ func (s *Service) contract(opCtx context.Context, err error) error {
 	return &dashapi.Error{Kind: dashapi.Failed, Msg: "internal error: " + dashapi.Printable(err.Error()), Err: err}
 }
 
-// status is the value of the status attr of an operation's log record.
 func status(err error) string {
 	var de *dashapi.Error
 	switch {
@@ -218,7 +203,6 @@ func status(err error) string {
 	return "error"
 }
 
-// kindName names k in logs.
 func kindName(k dashapi.Kind) string {
 	switch k {
 	case dashapi.InvalidInput:

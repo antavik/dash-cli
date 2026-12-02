@@ -6,3 +6,6 @@
 .codegraph/
 .opencode/
 .claude/
+
+# workflow scratch notes
+.workflow-summary*.md

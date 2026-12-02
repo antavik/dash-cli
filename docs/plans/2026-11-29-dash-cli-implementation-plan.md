@@ -1,6 +1,6 @@
 # dash-cli — implementation plan
 
-Status: **Draft v2.1** (updated from the M0 spike; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.3
+Status: **Draft v2.2** (T4.4: auto-setup opt-in; see §9) · Date: 2026-11-29 · Design: [`2026-11-29-dash-cli-go-design.md`](2026-11-29-dash-cli-go-design.md), Draft v7.5
 
 This plan turns the design into tasks that the `test` and `make` agents can run one at a time. The design says *what* to build and *why*; this file says *in which order*, *in which files*, and *how each task is checked*. Unit, regression and integration test cases are part of each task.
 
@@ -155,6 +155,7 @@ type Options struct {
     BaseURL    string            // "" = discover
     StatusFile string
     AutoLaunch, AutoSetup bool
+    SetappApps []string          // Setapp Dash installed when os.Stat of any succeeds; nil = not installed
     OpTimeout  time.Duration
     Runner     Runner
     Transport  http.RoundTripper // nil → default
@@ -202,7 +203,7 @@ type Config struct {
     Format       string        // -format, -f (default "json")
     Timeout      time.Duration // -timeout (default 30s)
     NoAutoLaunch bool          // -no-auto-launch
-    NoAutoSetup  bool          // -no-auto-setup
+    AutoSetup    bool          // -auto-setup (T4.4b; was -no-auto-setup)
     APIURL       string        // -api-url (default: env DASH_API_URL)
     Verbose      bool          // -v
     Version      string        // set by main, not a flag
@@ -252,7 +253,7 @@ Worktree: `feat-m0-skeleton` (branch `feat/m0-skeleton`).
 **Files to modify:** `src/internal/config/config.go` (create) · **Test file:** `src/internal/config/config_test.go` (create) · **Contracts:** C8
 
 **Acceptance criteria**
-- [ ] `RegisterFlags` defines `-format`, `-f` (same variable), `-timeout`, `-no-auto-launch`, `-no-auto-setup`, `-api-url`, `-v`.
+- [ ] `RegisterFlags` defines `-format`, `-f` (same variable), `-timeout`, `-no-auto-launch`, `-no-auto-setup` (replaced by `-auto-setup` in T4.4b), `-api-url`, `-v`.
 - [ ] Defaults: format `json`, timeout `30s`, booleans false, `-api-url` = `$DASH_API_URL` (empty when unset).
 - [ ] `-api-url X` on the command line overrides the environment variable.
 - [ ] `-f markdown` and `-format markdown` set the same field.
@@ -593,7 +594,7 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 **Code context**
 ```go
 // Check runs before any discovery or side effect. target is rebuilt from the checked parts:
-// url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: u.RawQuery}.
+// url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: escapeQuery(u.RawQuery)}.
 func Check(raw string) (target url.URL, err error)
 ```
 
@@ -923,7 +924,7 @@ Python descriptions: copy from `testdata/python_tools_list.json`.
 
 *`newOptions`* (pure; this is where the configuration rules are tested)
 - [ ] `-timeout 0` or negative, and an invalid `-format`, → an error wrapping `cmd.ErrUsage`.
-- [ ] `BaseURL` from `cfg.APIURL`; `AutoLaunch = !cfg.NoAutoLaunch`; `AutoSetup = !cfg.NoAutoSetup`; `OpTimeout = cfg.Timeout`; `StatusFile` is the default path under the user's home directory.
+- [ ] `BaseURL` from `cfg.APIURL`; `AutoLaunch = !cfg.NoAutoLaunch`; `AutoSetup = !cfg.NoAutoSetup` (since T4.4b: `cfg.AutoSetup`); `OpTimeout = cfg.Timeout`; `StatusFile` is the default path under the user's home directory.
 - [ ] Runner: `ExecRunner{Open: "/usr/bin/open", Defaults: "/usr/bin/defaults"}` for `goos == "darwin"`, `UnsupportedRunner{}` otherwise.
 
 *`NewLogger`*
@@ -990,7 +991,7 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 **Acceptance criteria**
 - [ ] Parse table: `skill`, `mcp` and `mcp -format markdown` are valid; `skill x` and `mcp x` are usage errors.
 - [ ] `skill` writes `skills.SKILL` to `stdio.Out` and needs no Service.
-- [ ] `mcp` runs `mcpserver.Run` over `mcp.IOTransport` on `stdio.In` / `stdio.Out`, with `DefaultFormat` from `-format`, `ReadOnly = cfg.NoAutoSetup || cfg.APIURL != ""`, `Version = cfg.Version` and `Logger = cmd.NewLogger(cfg, stdio.Err)`.
+- [ ] `mcp` runs `mcpserver.Run` over `mcp.IOTransport` on `stdio.In` / `stdio.Out`, with `DefaultFormat` from `-format`, `ReadOnly = cfg.NoAutoSetup || cfg.APIURL != ""` (since T4.4b: `!cfg.AutoSetup || cfg.APIURL != ""`), `Version = cfg.Version` and `Logger = cmd.NewLogger(cfg, stdio.Err)`.
 - [ ] With `-timeout 100ms`: over an `io.Pipe`, two `tools/call` requests 300 ms apart both succeed (the session outlives the timeout).
 - [ ] When the client closes stdin, the action returns nil.
 - [ ] Nothing but JSON-RPC is written to `stdio.Out`; logs go to `stdio.Err`.
@@ -1037,7 +1038,7 @@ What `Server.Run` returns at stdin EOF was recorded in T0.3 step 14; map that re
 
 **Acceptance criteria**
 - [ ] Frontmatter: `name: dash-docs` and a description that says when to use the skill.
-- [ ] The body is under about 1,000 tokens and covers: the workflow (`docsets -f json` → `search Q -d ID -f md` → `page URL -f md`), format choice, `-offset`, exit codes 3, 4 and 5, "only use returned `load_url`s", the install command, the recommended permission `Bash(dash-cli:*)`.
+- [ ] The body is under about 1,000 tokens and covers: the workflow (`docsets -f json` → `search Q -d ID -f md` → `page URL -f md`), format choice, `-offset`, exit codes 3, 4 and 5, "only use returned `load_url`s", the install command, the recommended read-only permissions `Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)` and `Bash(dash-cli page:*)` (narrowed in A-102).
 - [ ] Every example passes `-f`.
 - [ ] `TestSkillExamples`: each `dash-cli …` line in the ` ```sh ` blocks is split with `strings.Fields` and passed to `parseCommandLine` with a fresh FlagSet and Config; any error fails the test. The test fails if it finds no examples.
 
@@ -1070,7 +1071,7 @@ Worktree: `feat-m4-release`.
 
 **Task.** A small suite that runs only on request, on the Mac, against the running Dash. `test` writes it; all product code already exists, so the tests are expected to pass on their first run against a healthy Dash. A failure means a product bug for `make`.
 
-**Test file:** `src/integration_test.go` with `//go:build integration` (create) · **Run:** `go test -tags integration ./src -run Integration -v`
+**Test file:** `src/integration_test.go` with `//go:build integration` (create) · **Run:** `go test -tags integration ./src -run Integration -count=1 -v`
 
 **Acceptance criteria**
 - [ ] The Service is built with `AutoLaunch` and `AutoSetup` off and the real status file, so the suite never changes Dash's settings; when Dash is not running the tests skip with a clear message.
@@ -1079,7 +1080,7 @@ Worktree: `feat-m4-release`.
 - [ ] `LoadPage` succeeds for every result of that search; the first page contains the query; paging ends with `NextOffset == nil`.
 - [ ] `EnableFTS` runs only on a docset whose `full_text_search` is already `"enabled"`; otherwise it skips.
 - [ ] An MCP session through the built binary (`mcp.CommandTransport`) returns `structuredContent` that decodes to the same value as the CLI's JSON for the same search.
-- [ ] Every `dash-cli` process the suite starts gets `-no-auto-launch -no-auto-setup`.
+- [ ] Every `dash-cli` process the suite starts gets `-no-auto-launch` (auto-setup is off by default since T4.4).
 
 **Test design.** The user supplies the query and docset; nothing about the user's docsets is hard-coded or committed.
 
@@ -1090,14 +1091,73 @@ Record each result in the release notes.
 | # | Step | Expected |
 |---|---|---|
 | a | Quit Dash, run `dash-cli docsets` | Dash launches in the background; results in under 15 s |
-| b | Turn the API off in Dash Settings, run `dash-cli docsets` | Prefs written (WARN log), then results (Q5: Dash picks the write up live) |
-| c | Quit Dash, run `dash-cli -no-auto-launch -no-auto-setup docsets` | Exit 3 in under 1 s; the message names both flags |
+| b | Turn the API off in Dash Settings, run `dash-cli -auto-setup docsets` | Prefs written (WARN log) to `com.kapeli.dashdoc` only, then results (Q5: Dash picks the write up live) |
+| b2 | API still off, run `dash-cli docsets` | No `defaults` call; `open` (no-op, Dash runs); exit 3 after the 15 s poll; the message names Settings → Integration and `-auto-setup` |
+| c | Quit Dash, run `dash-cli -no-auto-launch docsets` | Exit 3 in under 1 s; the message names `-no-auto-launch` |
 | d | `dash-cli mcp -v` in a client; quit Dash and leave it quit; make a second call within 60 s | Dash relaunches and the call succeeds; the log shows the skipped health check, the `Unavailable`, the re-run and discovery |
 | d2 | Quit Dash; `dash-cli page <old load_url>`; then `search` and at once `page <first load_url>`; repeat after 3 relaunches | First: Dash launches, exit 1, stale hint. Then: success every time (the doc server is ready when the first `/search` returns) |
 | e | Claude Code: `claude mcp add dash-api -- dash-cli mcp -format markdown`, ask for a symbol | Tools appear as `mcp__dash-api__*`; Markdown results; paging works |
 | f | Claude Desktop with the same config | Same as (e); note which result copy it shows and counts (Q8) |
 | g | `dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`, ask Claude Code a docs question | The agent runs `dash-cli … -f md` and reacts to the exit codes |
 | h | Install the released archive through Homebrew, run `dash-cli -version` | Runs without a Gatekeeper prompt; the version equals the tag |
+
+#### T4.3 results (2026-11-30, Dash 8.2, macOS 15, with the user)
+
+| # | Result |
+|---|---|
+| integration (T4.2) | 5/5 pass (query `map_async`, Python 3.15.2 docset); a 4-chunk page paged to the end |
+| a | ✅ quit Dash → results in 0.70 s; `open -g -j` then about 600 ms of polling |
+| b | ✅ (run before T4.4, auto-setup then on by default) pref written, picked up live in 0.40 s (Q5). It also wrote `com.kapeli.dash-setapp` on a Mac without Setapp, which led to T4.4 and T4.4c |
+| b2 | ✅ (after T4.4c) API off, no flag: no `defaults` call, `open` no-op, exit 3 after the 15 s poll with the `-auto-setup` hint; one `poll_start` and one `poll` log line. The first b2 run (v7.4) showed a stale Setapp `YES` hiding the off pref |
+| c | ✅ Dash quit, `-no-auto-launch`: exit 3 in 0.06 s, nothing launched |
+| d | ✅ MCP session: second call 55 s after the first; `health_cached` → refused → `rerun` → `open` → poll; success in 0.67 s |
+| d2 | ✅ 3 relaunches: old `load_url` exit 1 with the stale hint each time (doc server port changed every launch); search then page at once succeeded each time |
+| e | ✅ Claude Code, `claude mcp add dash-api -- <bin> mcp -format markdown`: 3 tool calls, correct Markdown answer; paging not triggered (single-chunk page) |
+| f | ✅ Claude Desktop with the JSON config (absolute command path): tools load, list → search → page, correct answer. Q8 (which copy is shown) not checked |
+| g | skipped by the user |
+| h | deferred until a GitHub remote and the tap exist |
+
+### T4.4 Auto-setup is opt-in (design v7.4, §6.1)
+
+The user decided during T4.3 b that dash-cli must not change Dash's settings without consent. Two tasks, in order.
+
+#### T4.4a Discovery: read always, write only with AutoSetup
+
+**Files to modify:** `src/internal/dash/resolver.go` · **Tests:** `src/internal/dash/resolver_test.go` (existing discovery tests; adapt the ones that assert "AutoSetup off → no `defaults` call")
+
+**Acceptance criteria**
+- [ ] The `defaults read` of both bundles runs in every discovery cycle, whatever `AutoSetup` is. `defaults write` runs only with `AutoSetup`.
+- [ ] `AutoSetup` off and at least one bundle's read exits 0 with an off value (anything `prefEnabled` rejects), and no bundle reads enabled: the cycle ends at once with `Unavailable`, `HintEnableDash`, message exactly "Dash API is off in Dash's settings: enable Settings → Integration in Dash, or rerun with -auto-setup to let dash-cli turn it on.", the latch tripped, and no `open` call (even with `AutoLaunch`).
+- [ ] `AutoSetup` off and both reads fail (key missing): no write; the cycle goes on to launch exactly as before (poll, latch, messages).
+- [ ] `AutoSetup` on, no bundle enabled: `defaults write` goes only to the bundles whose read exited 0; when neither did, to both, in `bundleIDs` order. The WARN log is unchanged.
+- [ ] Messages: the case "no launch, AutoLaunch off" no longer names `-no-auto-setup` (the flag is gone): with `AutoLaunch` off and nothing written it is "Dash API not found, and -no-auto-launch is set: start Dash." whatever `AutoSetup` is. The "both flags" message is removed. Other messages are unchanged.
+- [ ] Runner `*dashapi.Error` and ctx rules are unchanged (a `*dashapi.Error` from a read ends the cycle unchanged, no latch).
+
+#### T4.4b Flags, MCP hint, docs
+
+**Files to modify:** `src/internal/config/config.go`, `src/cmd/service.go`, `src/cmd/mcp/mcp.go`, `src/main.go` (usage), `src/testdata/script/*.txtar`, `src/integration_test.go`, `README.md`, `docs/migrating-from-dash-mcp-server.md`, `src/skills/dash-docs/SKILL.md` · **Tests:** `src/internal/config/config_test.go`, `src/cmd/service_test.go`, `src/cmd/mcp/mcp_test.go`, `src/main_test.go`, the txtar scripts
+
+**Acceptance criteria**
+- [ ] `Config.NoAutoSetup` and `-no-auto-setup` are removed; `Config.AutoSetup` with `-auto-setup` (default false, usage "let dash-cli turn on Dash's API in its preferences") is added. Passing `-no-auto-setup` is now a usage error (exit 2), like any unknown flag. No environment variable.
+- [ ] `newOptions`: `AutoSetup = cfg.AutoSetup`. `mcp`: `ReadOnly = !cfg.AutoSetup || cfg.APIURL != ""`.
+- [ ] `printUsage` lists `-auto-setup` in place of `-no-auto-setup`; `TestPrintUsageAlignsSummaries` and `help.txtar` still pass.
+- [ ] Every txtar, test and the integration suite that passed `-no-auto-setup` drops it (or passes `-auto-setup` where a test needs the write). One txtar case: a fake Runner is not available end to end, so the opt-in default is covered by `service_test.go` / `mcp_test.go` asserting `AutoSetup == false` and `ReadOnly == true` without flags.
+- [ ] README: the flags table, the intro ("When Dash's API is off, dash-cli tells you; with `-auto-setup` it turns it on"), troubleshooting. Migration guide: a ⚠️ section for the new §8.4 row "Dash API off in settings" (Python wrote the pref silently; dash-cli asks you to enable it or to pass `-auto-setup`), and the `-no-auto-setup` mentions removed. SKILL.md: one line, "Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings." Body stays under the 4000-byte limit.
+
+#### T4.4c Setapp handling as Python, no reads without -auto-setup (design v7.5)
+
+The user chose Python's Setapp logic, without its stray write, after T4.3 b2 showed a stale `com.kapeli.dash-setapp` `YES` (written by T4.3 b) hiding an off pref.
+
+**Files to modify:** `src/internal/dash/service.go` (`Options.SetappApps`), `src/internal/dash/resolver.go`, `src/cmd/service.go`, design-matching docs if wording changes (README troubleshooting, migration guide section on the API being off) · **Tests:** `src/internal/dash/resolver_test.go` and the other dash tests T4.4a touched, `src/cmd/service_test.go`
+
+**Acceptance criteria**
+- [ ] `Options.SetappApps []string`: the paths where the Setapp Dash app may be; Setapp Dash counts as installed when `os.Stat` of any of them succeeds. `nil` (or only `""`) means not installed. `cmd.newOptions` sets `/Applications/Setapp/Dash.app` (admin accounts) and `$HOME/Applications/Setapp/Dash.app` (standard accounts; dropped when the home directory is unknown).
+- [ ] `AutoSetup` off: no `defaults` call of any kind in a discovery cycle. The fast-fail "API is off in Dash's settings" path (T4.4a) is removed.
+- [ ] `AutoSetup` off: the "launched but did not answer within 15s." message and the "-no-auto-launch is set: start Dash." message both end with " If Dash's API is off, -auto-setup lets dash-cli turn it on." The open-failed message is unchanged.
+- [ ] `AutoSetup` on: reads go to `com.kapeli.dashdoc`, then to `com.kapeli.dash-setapp` only when Setapp Dash is installed. Then writes go to each read bundle whose read is not enabled, in the same order (an enabled pref in one bundle does not skip the other's write). With Setapp not installed, no `com.kapeli.dash-setapp` call of any kind. WARN log when any write succeeded, unchanged otherwise.
+- [ ] Launch unchanged: `open` dashdoc, then setapp.
+- [ ] The poll logs one Debug step `poll_start` and one `poll` with the result; the probes inside the poll log nothing (the probes outside it still log as before).
+- [ ] Runner `*dashapi.Error` and ctx rules unchanged.
 
 ### M4 exit
 
@@ -1136,3 +1196,8 @@ Verdict was NEEDS WORK. All findings applied:
 - New hint `HintFTSUnsupported` for `enable_fts` on an unsupported docset (Q10), added in T1.2.
 - `search.go` clips to `MaxResults`, since Dash sends one more.
 - `check` review of the v7.3 changes, applied: `Client.do` is the one sender (T1.1); a page dial error is `Failed` and the T2.1d re-run keys on `Unavailable`; `Check` normalizes the host and range-checks the port (T1.4a); `errors.go` and `errors_test.go` added to T1.2; `health_not_ok` fixture; the fake replaces `{{DASH_ADDR}}` and takes several ports (C9, T0.4a); `cmpenv` in T3.5; T4.3 rows b, d, d2.
+
+### v2.1 → v2.2 (T4.3 b, user decision)
+
+- T4.4c (v7.5): the user chose Python's Setapp logic without stray writes. No `defaults` call without `-auto-setup`; with it, Setapp only when installed (in `/Applications/Setapp` or `~/Applications/Setapp`), and the write decided per bundle so an enabled pref in one edition cannot hide an off pref in the other. C5 gains `Options.SetappApps`.
+- The user decided dash-cli must not change Dash's settings without consent: auto-setup became opt-in (`-auto-setup`; design v7.4 §6.1). Added T4.4a/b; T4.2 and T4.3 rows b, b2, c updated; C8 renamed the field. The write now goes only to bundles whose key exists, which removes the stray `com.kapeli.dash-setapp` entry T4.3 b left.

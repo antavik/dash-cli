@@ -164,10 +164,8 @@ func TestDefaultHandlersServeFixtures(t *testing.T) {
 	}
 }
 
-// fixtureNames is the fixed set of fixtures later tests rely on: the captures
-// and synthetic bodies from plan T0.3, plus health_not_ok, page_501 (real Dash
-// sends an empty body with no Content-Type), page_man and search_snippet.
-// Renaming one means updating its users.
+// fixtureNames are the fixtures other tests rely on; renaming one means
+// updating its users. page_501 mirrors real Dash: empty body, no Content-Type.
 var fixtureNames = []string{
 	"docsets_list_200",
 	"docsets_list_404",
@@ -757,10 +755,9 @@ func TestFixturesEmbedded(t *testing.T) {
 // A request held by Block when the test ends must not hang the server's
 // cleanup, and the listener is gone once the test has ended.
 func TestServerClosesWithTest(t *testing.T) {
-	// The request outlives the inner test, so its context is not the inner
-	// t.Context(), which ends before cleanup and would free Close by itself.
-	// If Close waits on the request, the watchdog cancels it after a while,
-	// which ends the wait and lets the test report it.
+	// Not the inner t.Context(): it ends before cleanup and would free Close by
+	// itself. If Close waits on the request, the watchdog cancels it so the
+	// test can report the hang.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	watchdog := time.AfterFunc(10*time.Second, cancel)

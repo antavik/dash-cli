@@ -1,5 +1,3 @@
-// Package page implements "dash-cli page": load a documentation page as
-// Markdown content.
 package page
 
 import (

@@ -1,12 +1,12 @@
-# fts enable for a docset Dash doesn't know: Dash answers 404, the result
+# fts for a docset Dash doesn't know: Dash answers 404, the result
 # carries the error, its hint and the identifier, and the exit code is 1.
 # A script of its own because handlers.json applies to the whole script.
 
-exits 1 dash-cli fts enable nosuchid
+exits 1 dash-cli fts nosuchid
 cmp stdout not_found.json
 stderr '\Adash-cli: Docset not found\. List installed docsets \(`list_installed_docsets` / `dash-cli docsets`\) and use the exact identifier\.\n\z'
 
-exits 1 dash-cli -f md fts enable nosuchid
+exits 1 dash-cli -f md fts nosuchid
 cmp stdout not_found.md
 stderr '\Adash-cli: Docset not found\. [^\n]+\n\z'
 

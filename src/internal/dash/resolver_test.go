@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,8 +27,7 @@ const (
 	openSetapp   = "open -g -j -b com.kapeli.dash-setapp"
 )
 
-// pollInterval and pollLimit are the discovery poll's period and length
-// (design §6.1).
+// pollInterval and pollLimit are the discovery poll's period and length (§6.1).
 const (
 	pollInterval = 200 * time.Millisecond
 	pollLimit    = 15 * time.Second
@@ -50,6 +50,7 @@ const (
 
 // launchOptions are the Options of a Service with launch and setup on and
 // Dash down. status.json still names statusPort, as it does after Dash quits.
+// SetappApps is nil: Setapp Dash is not installed unless a test says so.
 func (f *fakeDash) launchOptions(t *testing.T) Options {
 	t.Helper()
 	f.tr.SetPort()
@@ -72,11 +73,65 @@ func (f *fakeDash) startDashOn(t *testing.T, key string, delay time.Duration) {
 	})
 }
 
-// scriptPrefsDisabled makes both defaults reads report a missing key and
-// both writes succeed.
-func scriptPrefsDisabled(r *FakeRunner) {
+// setappInstalled returns the path of an existing Setapp Dash app in a temp
+// dir. Setapp Dash counts as installed when any SetappApps path exists.
+func setappInstalled(t *testing.T) string {
+	t.Helper()
+	app := filepath.Join(t.TempDir(), "Setapp", "Dash.app")
+	if err := os.MkdirAll(app, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+// setappMissing returns a Setapp Dash app path that does not exist, for
+// Options.SetappApps: alone, Setapp Dash then counts as not installed.
+func setappMissing(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "Setapp", "Dash.app")
+}
+
+// setappApps returns one existing app path when installed, else nil.
+func setappApps(t *testing.T, installed bool) []string {
+	t.Helper()
+	if installed {
+		return []string{setappInstalled(t)}
+	}
+	return nil
+}
+
+// The exact messages of a failed discovery cycle (design §6.1, plan T4.4c).
+// The names carry a want prefix so they never clash with the package's own.
+const (
+	// wantOffSuffix ends the poll and no-launch messages when AutoSetup is
+	// off: without it dash-cli never reads the pref, so an API that is off
+	// shows only as Dash not answering.
+	wantOffSuffix = " If Dash's API is off, -auto-setup lets dash-cli turn it on."
+	// wantNoLaunchMsg: AutoLaunch off, AutoSetup on and nothing written.
+	wantNoLaunchMsg = "Dash API not found, and -no-auto-launch is set: start Dash."
+	// wantNoLaunchOffMsg: AutoLaunch and AutoSetup off.
+	wantNoLaunchOffMsg = wantNoLaunchMsg + wantOffSuffix
+	// wantPollMsg: AutoSetup on, Dash launched and the poll ran out.
+	wantPollMsg = "Dash API not found: Dash was launched but did not answer within 15s."
+	// wantPollOffMsg: AutoSetup off, Dash launched and the poll ran out.
+	wantPollOffMsg = wantPollMsg + wantOffSuffix
+	// wantOpenFailedMsg: both opens failed and nothing written, whatever
+	// AutoSetup is.
+	wantOpenFailedMsg = "Dash API not found, and Dash could not be launched: open failed for com.kapeli.dashdoc and com.kapeli.dash-setapp."
+	// wantEnabledMsg: AutoSetup wrote the prefs and the cycle still failed.
+	wantEnabledMsg = "Dash API was enabled in Dash's preferences; start Dash, or restart it if it is running."
+)
+
+// scriptKeyMissing makes both defaults reads report a missing key, as on a
+// Mac where Dash never toggled its API.
+func scriptKeyMissing(r *FakeRunner) {
 	r.Script(readDashdoc, missingKeyOut, errExit1)
 	r.Script(readSetapp, missingKeyOut, errExit1)
+}
+
+// scriptPrefsDisabled reports both prefs missing and lets both writes succeed.
+func scriptPrefsDisabled(r *FakeRunner) {
+	scriptKeyMissing(r)
 	r.Script(writeDashdoc, "", nil)
 	r.Script(writeSetapp, "", nil)
 }
@@ -99,6 +154,16 @@ func requireRequestRan(t *testing.T, f *fakeDash) {
 // countRequests counts all the requests the fake received for path.
 func countRequests(f *fakeDash, path string) int {
 	return countSince(f, 0, path)
+}
+
+func countOf(s []string, v string) int {
+	n := 0
+	for _, e := range s {
+		if e == v {
+			n++
+		}
+	}
+	return n
 }
 
 func TestDiscoveryCycleStarts(t *testing.T) {
@@ -127,6 +192,7 @@ func TestDiscoveryCycleStarts(t *testing.T) {
 				f := newFakeDash(t, tt.handlers)
 				opts := f.discoveryOptions(tt.setup(t, f))
 				opts.AutoLaunch = true
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				if tt.dashStarts {
 					f.startDashOn(t, openDashdoc, 0)
@@ -142,37 +208,78 @@ func TestDiscoveryCycleStarts(t *testing.T) {
 				} else {
 					requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
 				}
-				// AutoSetup is off: the cycle is the launch alone.
+				// AutoSetup is off: no defaults call, only the launch.
 				requireCalls(t, f.runner, openDashdoc)
 			})
 		})
 	}
 }
 
+// TestDefaultsReadParsing checks setup with AutoSetup on (design §6.1, v7.5):
+// every bundle's pref is read (com.kapeli.dash-setapp only when Setapp Dash is
+// installed), with no stop at the first enabled one, then YES is written in
+// the same order to each bundle not enabled. Without Setapp Dash no
+// dash-setapp call runs, so a stale Setapp entry can neither hide an off pref
+// nor be written.
 func TestDefaultsReadParsing(t *testing.T) {
 	type read struct {
 		out string
 		err error
 	}
 	missing := read{missingKeyOut, errExit1}
+	// The Options.SetappApps of a row.
+	installed := func(t *testing.T) []string { return []string{setappInstalled(t)} }
+	notThere := func(t *testing.T) []string { return []string{setappMissing(t), setappMissing(t)} }
+	secondOnly := func(t *testing.T) []string { return []string{setappMissing(t), setappInstalled(t)} }
+	empty := func(*testing.T) []string { return []string{""} }
 	tests := []struct {
 		name            string
 		dashdoc, setapp read
-		enabled         bool
+		// setappApps returns Options.SetappApps; nil means nil.
+		setappApps func(*testing.T) []string
+		// wantCalls is every Runner call: a read per bundle, then a write
+		// per bundle whose read is not enabled.
+		wantCalls []string
 	}{
-		{"YES", read{"YES\n", nil}, missing, true},
-		{"1", read{"1\n", nil}, missing, true},
-		{"true", read{"true\n", nil}, missing, true},
-		{"True with newline", read{"True\n", nil}, missing, true},
-		{"yes lowercase", read{"yes", nil}, missing, true},
-		{"enabled in the Setapp bundle only", missing, read{"1\n", nil}, true},
-		{"NO", read{"NO\n", nil}, missing, false},
-		{"0", read{"0\n", nil}, missing, false},
-		{"0 in both bundles", read{"0\n", nil}, read{"0\n", nil}, false},
-		{"missing key exits 1", missing, missing, false},
+		// An enabled dashdoc pref does not stop setup: the Setapp pref is
+		// read too, and written when it is off.
+		{"YES", read{"YES\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"1", read{"1\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"true", read{"true\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"True with newline", read{"True\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"yes lowercase", read{"yes", nil}, missing, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"YES, Setapp pref 0", read{"YES\n", nil}, read{"0\n", nil}, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		// An enabled Setapp pref leaves an off dashdoc pref to be written.
+		{"enabled in the Setapp bundle only", missing, read{"1\n", nil}, installed, []string{readDashdoc, readSetapp, writeDashdoc}},
+		{"0, Setapp pref YES", read{"0\n", nil}, read{"YES\n", nil}, installed, []string{readDashdoc, readSetapp, writeDashdoc}},
+		{"enabled in both bundles", read{"1\n", nil}, read{"YES\n", nil}, installed, []string{readDashdoc, readSetapp}},
+		{"NO", read{"NO\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"0", read{"0\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"false", read{"false\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"0 in the Setapp bundle only", missing, read{"0\n", nil}, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"0 in both bundles", read{"0\n", nil}, read{"0\n", nil}, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"missing key exits 1", missing, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
 		// A non-zero exit means disabled, whatever the output says.
-		{"exit 1 with enabling output", read{"1\n", errExit1}, missing, false},
-		{"unknown value", read{"maybe\n", nil}, missing, false},
+		{"exit 1 with enabling output", read{"1\n", errExit1}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"Setapp exit 1 with enabling output", read{"1\n", nil}, read{"1\n", errExit1}, installed, []string{readDashdoc, readSetapp, writeSetapp}},
+		{"unknown value", read{"maybe\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+
+		// Setapp Dash not installed: only com.kapeli.dashdoc is read and written.
+		{"YES, Setapp not installed", read{"YES\n", nil}, missing, nil, []string{readDashdoc}},
+		{"0, Setapp not installed", read{"0\n", nil}, missing, nil, []string{readDashdoc, writeDashdoc}},
+		{"missing key, Setapp not installed", missing, missing, nil, []string{readDashdoc, writeDashdoc}},
+		// Installed means os.Stat of one of SetappApps succeeds: paths that
+		// do not exist, or "", are not installed, like nil.
+		{"missing key, no Setapp app path exists", missing, missing, notThere, []string{readDashdoc, writeDashdoc}},
+		{"missing key, Setapp app path is empty", missing, missing, empty, []string{readDashdoc, writeDashdoc}},
+		// Any one path is enough: a standard account's Setapp installs into
+		// ~/Applications/Setapp, the second path, while the first is absent.
+		{"missing key, only the second Setapp app path exists", missing, missing, secondOnly, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
+		{"YES, Setapp pref 0, only the second Setapp app path exists", read{"YES\n", nil}, read{"0\n", nil}, secondOnly, []string{readDashdoc, readSetapp, writeSetapp}},
+		// T4.3 b2: a stale dash-setapp YES on a Mac without Setapp Dash must
+		// not count as enabled, and is neither read nor written.
+		{"stale Setapp YES, Setapp not installed", read{"0\n", nil}, read{"YES\n", nil}, nil, []string{readDashdoc, writeDashdoc}},
+		{"missing key, stale Setapp YES, Setapp not installed", missing, read{"YES\n", nil}, nil, []string{readDashdoc, writeDashdoc}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,6 +287,9 @@ func TestDefaultsReadParsing(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoLaunch = false // keep the cycle to setup
+				if tt.setappApps != nil {
+					opts.SetappApps = tt.setappApps(t)
+				}
 				f.runner.Script(readDashdoc, tt.dashdoc.out, tt.dashdoc.err)
 				f.runner.Script(readSetapp, tt.setapp.out, tt.setapp.err)
 				f.runner.Script(writeDashdoc, "", nil)
@@ -188,17 +298,7 @@ func TestDefaultsReadParsing(t *testing.T) {
 
 				_, err := listDocsets(t.Context(), s)
 				requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
-				calls := f.runner.Calls()
-				if len(calls) == 0 || calls[0] != readDashdoc {
-					t.Fatalf("Runner calls = %q, want them to start with %q", calls, readDashdoc)
-				}
-				if tt.enabled {
-					if slices.Contains(calls, writeDashdoc) || slices.Contains(calls, writeSetapp) {
-						t.Errorf("Runner calls = %q, want no defaults write when the API is enabled", calls)
-					}
-					return
-				}
-				requireCalls(t, f.runner, readDashdoc, readSetapp, writeDashdoc, writeSetapp)
+				requireCalls(t, f.runner, tt.wantCalls...)
 			})
 		})
 	}
@@ -207,6 +307,7 @@ func TestDefaultsReadParsing(t *testing.T) {
 func TestDiscoverySetupAndLaunch(t *testing.T) {
 	tests := []struct {
 		name   string
+		setapp bool // Setapp Dash installed
 		script func(r *FakeRunner)
 		// launcher is the open that starts Dash.
 		launcher string
@@ -214,7 +315,8 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 		wantCalls []string
 	}{
 		{
-			name: "API disabled, Dash launches",
+			name:   "API disabled, Dash launches",
+			setapp: true,
 			script: func(r *FakeRunner) {
 				scriptPrefsDisabled(r)
 				r.Script(openDashdoc, "", nil)
@@ -223,7 +325,17 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp, openDashdoc},
 		},
 		{
-			name: "API disabled, Dash not installed, Setapp Dash launches",
+			name: "API disabled, Setapp Dash not installed, Dash launches",
+			script: func(r *FakeRunner) {
+				scriptPrefsDisabled(r)
+				r.Script(openDashdoc, "", nil)
+			},
+			launcher:  openDashdoc,
+			wantCalls: []string{readDashdoc, writeDashdoc, openDashdoc},
+		},
+		{
+			name:   "API disabled, Dash not installed, Setapp Dash launches",
+			setapp: true,
 			script: func(r *FakeRunner) {
 				scriptPrefsDisabled(r)
 				r.Script(openDashdoc, notFoundOut, errExit1)
@@ -233,24 +345,53 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp, openDashdoc, openSetapp},
 		},
 		{
-			name: "API enabled in the Dash bundle",
+			name:   "API enabled in the Dash bundle",
+			setapp: true,
 			script: func(r *FakeRunner) {
 				r.Script(readDashdoc, "1\n", nil)
+				r.Script(readSetapp, missingKeyOut, errExit1)
+				r.Script(writeSetapp, "", nil)
 				r.Script(openDashdoc, "", nil)
 			},
 			launcher: openDashdoc,
-			// The first enabled read ends setup: no Setapp read, no write.
-			wantCalls: []string{readDashdoc, openDashdoc},
+			// An enabled read does not end setup: the Setapp pref is read
+			// too, and only it, being off, is written.
+			wantCalls: []string{readDashdoc, readSetapp, writeSetapp, openDashdoc},
 		},
 		{
-			name: "API enabled in the Setapp bundle",
+			name:   "API enabled in the Setapp bundle",
+			setapp: true,
 			script: func(r *FakeRunner) {
 				r.Script(readDashdoc, missingKeyOut, errExit1)
+				r.Script(readSetapp, "1\n", nil)
+				r.Script(writeDashdoc, "", nil)
+				r.Script(openDashdoc, "", nil)
+			},
+			launcher:  openDashdoc,
+			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, openDashdoc},
+		},
+		{
+			name:   "API enabled in both bundles",
+			setapp: true,
+			script: func(r *FakeRunner) {
+				r.Script(readDashdoc, "1\n", nil)
 				r.Script(readSetapp, "1\n", nil)
 				r.Script(openDashdoc, "", nil)
 			},
 			launcher:  openDashdoc,
 			wantCalls: []string{readDashdoc, readSetapp, openDashdoc},
+		},
+		{
+			// As in Python, a failed dashdoc open falls back to the Setapp
+			// bundle whatever setup found, even with no SetappApps path.
+			name: "Setapp Dash not installed, the launch still falls back to its bundle",
+			script: func(r *FakeRunner) {
+				r.Script(readDashdoc, "1\n", nil)
+				r.Script(openDashdoc, notFoundOut, errExit1)
+				r.Script(openSetapp, "", nil)
+			},
+			launcher:  openSetapp,
+			wantCalls: []string{readDashdoc, openDashdoc, openSetapp},
 		},
 	}
 	for _, tt := range tests {
@@ -258,6 +399,7 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
+				opts.SetappApps = setappApps(t, tt.setapp)
 				tt.script(f.runner)
 				f.startDashOn(t, tt.launcher, 0)
 				s := newService(t, opts)
@@ -273,11 +415,17 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 }
 
 func TestDiscoveryOptOuts(t *testing.T) {
+	// Design §6.1 (v7.5): without AutoSetup no defaults call runs, whatever the
+	// prefs hold or whether Setapp Dash is installed, so an API that is off goes
+	// undetected and the cycle just launches. The prefs are scripted off and open
+	// brings Dash up, so a read that decided anything, or a write, would show.
 	t.Run("AutoSetup off runs no defaults", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFakeDash(t, nil)
 			opts := f.launchOptions(t)
 			opts.AutoSetup = false
+			opts.SetappApps = []string{setappInstalled(t)}
+			scriptPrefsDisabled(f.runner) // a read or write would succeed, and show
 			f.runner.Script(openDashdoc, "", nil)
 			f.startDashOn(t, openDashdoc, 0)
 			s := newService(t, opts)
@@ -294,14 +442,13 @@ func TestDiscoveryOptOuts(t *testing.T) {
 			opts := f.launchOptions(t)
 			opts.AutoLaunch = false
 			f.runner.Script(readDashdoc, "1\n", nil)
-			f.runner.Script(readSetapp, "1\n", nil)
 			s := newService(t, opts)
 
 			_, err := listDocsets(t.Context(), s)
 			requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
 			calls := f.runner.Calls()
 			if len(calls) == 0 {
-				t.Fatal("no Runner calls, want the defaults reads of setup")
+				t.Fatal("no Runner calls, want the defaults read of setup")
 			}
 			for _, c := range calls {
 				if strings.HasPrefix(c, "open ") {
@@ -315,14 +462,24 @@ func TestDiscoveryOptOuts(t *testing.T) {
 func TestDiscoveryLogs(t *testing.T) {
 	tests := []struct {
 		name      string
+		setapp    bool // Setapp Dash installed
 		script    func(r *FakeRunner)
 		wantWarns int
 	}{
-		{"prefs written", scriptPrefsDisabled, 1},
-		{"prefs already enabled", func(r *FakeRunner) {
+		{"prefs written", true, scriptPrefsDisabled, 1},
+		{"prefs written, Setapp Dash not installed", false, func(r *FakeRunner) {
+			r.Script(readDashdoc, "0\n", nil)
+			r.Script(writeDashdoc, "", nil)
+		}, 1},
+		{"prefs already enabled", true, func(r *FakeRunner) {
 			r.Script(readDashdoc, "1\n", nil)
 			r.Script(readSetapp, "1\n", nil)
 		}, 0},
+		{"only the Setapp pref written", true, func(r *FakeRunner) {
+			r.Script(readDashdoc, "1\n", nil)
+			r.Script(readSetapp, "0\n", nil)
+			r.Script(writeSetapp, "", nil)
+		}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -331,6 +488,7 @@ func TestDiscoveryLogs(t *testing.T) {
 				var logs logCapture
 				opts := f.launchOptions(t)
 				opts.Logger = logs.logger()
+				opts.SetappApps = setappApps(t, tt.setapp)
 				tt.script(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				f.startDashOn(t, openDashdoc, 0)
@@ -363,20 +521,97 @@ func TestDiscoveryLogs(t *testing.T) {
 	}
 }
 
+// TestDiscoveryPollLogs checks the poll's Debug steps (plan T4.4c): poll_start,
+// then poll with its result. Probes inside the poll log nothing; failed probes
+// before the cycle still log their step.
+func TestDiscoveryPollLogs(t *testing.T) {
+	tests := []struct {
+		name    string
+		startIn time.Duration // when Dash answers after open; 0: never
+	}{
+		{"Dash answers after 1.1s", 1100 * time.Millisecond},
+		{"poll runs out", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFakeDash(t, nil)
+				var logs logCapture
+				opts := f.launchOptions(t)
+				opts.AutoSetup = false
+				opts.Logger = logs.logger()
+				f.runner.Script(openDashdoc, "", nil)
+				if tt.startIn != 0 {
+					f.startDashOn(t, openDashdoc, tt.startIn)
+				}
+				s := newService(t, opts)
+
+				_, err := listDocsets(t.Context(), s)
+				if tt.startIn != 0 && err != nil {
+					t.Fatalf("withDash: %v", err)
+				}
+				if tt.startIn == 0 {
+					requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
+				}
+
+				steps := logs.withAttrs("discovery_step")
+				names := make([]string, len(steps))
+				for i, r := range steps {
+					names[i] = r.attrs["discovery_step"].String()
+					if r.level != slog.LevelDebug {
+						t.Errorf("discovery step %q logged at %v, want Debug", names[i], r.level)
+					}
+				}
+				for _, step := range []string{"poll_start", "poll"} {
+					if n := countOf(names, step); n != 1 {
+						t.Errorf("discovery steps = %q, want exactly one %s", names, step)
+					}
+				}
+				// The poll's probes log nothing: poll follows poll_start.
+				start := slices.Index(names, "poll_start")
+				if start < 0 || start+1 >= len(names) || names[start+1] != "poll" {
+					t.Fatalf("discovery steps = %q, want poll_start immediately followed by poll", names)
+				}
+				end := start + 1
+				// The probes before the cycle still log their failure.
+				if !slices.Contains(names[:start], "health") {
+					t.Errorf("discovery steps before poll_start = %q, want the failed probe's health step", names[:start])
+				}
+				_, hasErr := steps[end].attrs["error"]
+				if want := tt.startIn == 0; hasErr != want {
+					t.Errorf("poll step has an error attr = %v, want %v (the poll's result)", hasErr, want)
+				}
+			})
+		})
+	}
+}
+
 func TestDiscoveryFailsFast(t *testing.T) {
 	tests := []struct {
 		name                  string
 		autoLaunch, autoSetup bool
+		setapp                bool // Setapp Dash installed
 		script                func(r *FakeRunner)
 		wantCalls             []string
-		// wantMsg are substrings the message must contain, compared in
-		// lower case.
-		wantMsg []string
+		wantMsg               string // the whole message
 	}{
 		{
-			name:    "both opt-outs set",
-			script:  func(*FakeRunner) {},
-			wantMsg: []string{"-no-auto-launch", "-no-auto-setup"},
+			name:      "launch and setup off",
+			setapp:    true,
+			script:    scriptPrefsDisabled,
+			wantCalls: nil,
+			wantMsg:   wantNoLaunchOffMsg,
+		},
+		{
+			name:      "launch off, setup on, API already enabled: nothing written",
+			autoSetup: true,
+			setapp:    true,
+			script: func(r *FakeRunner) {
+				r.Script(readDashdoc, "1\n", nil)
+				r.Script(readSetapp, "1\n", nil)
+			},
+			wantCalls: []string{readDashdoc, readSetapp},
+			wantMsg:   wantNoLaunchMsg,
 		},
 		{
 			name:       "prefs written, neither Dash installed",
@@ -386,26 +621,31 @@ func TestDiscoveryFailsFast(t *testing.T) {
 				r.Script(openDashdoc, notFoundOut, errExit1)
 				r.Script(openSetapp, notFoundOut, errExit1)
 			},
-			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp, openDashdoc, openSetapp},
+			wantCalls: []string{readDashdoc, writeDashdoc, openDashdoc, openSetapp},
 			// Design §6.1: the prefs were written, so the message says so
 			// even though the launch, not the opt-out, ended the cycle.
-			wantMsg: []string{"enabled", "restart"},
+			wantMsg: wantEnabledMsg,
 		},
 		{
 			name:       "setup off, neither Dash installed",
 			autoLaunch: true,
+			setapp:     true,
 			script: func(r *FakeRunner) {
+				scriptPrefsDisabled(r)
 				r.Script(openDashdoc, notFoundOut, errExit1)
 				r.Script(openSetapp, notFoundOut, errExit1)
 			},
 			wantCalls: []string{openDashdoc, openSetapp},
+			// The open-failed message has no -auto-setup advice.
+			wantMsg: wantOpenFailedMsg,
 		},
 		{
 			name:      "launch off, prefs written",
 			autoSetup: true,
+			setapp:    true,
 			script:    scriptPrefsDisabled,
 			wantCalls: []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp},
-			wantMsg:   []string{"enabled", "restart"},
+			wantMsg:   wantEnabledMsg,
 		},
 	}
 	for _, tt := range tests {
@@ -414,6 +654,7 @@ func TestDiscoveryFailsFast(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoLaunch, opts.AutoSetup = tt.autoLaunch, tt.autoSetup
+				opts.SetappApps = setappApps(t, tt.setapp)
 				tt.script(f.runner)
 				s := newService(t, opts)
 
@@ -423,10 +664,8 @@ func TestDiscoveryFailsFast(t *testing.T) {
 				if elapsed := time.Since(start); elapsed != 0 {
 					t.Errorf("failed after %v, want at once (no poll)", elapsed)
 				}
-				for _, want := range tt.wantMsg {
-					if !strings.Contains(strings.ToLower(msg), want) {
-						t.Errorf("message %q does not contain %q", msg, want)
-					}
+				if msg != tt.wantMsg {
+					t.Errorf("message = %q, want %q", msg, tt.wantMsg)
 				}
 				requireCalls(t, f.runner, tt.wantCalls...)
 				if strings.Contains(msg, f.dir) {
@@ -512,7 +751,9 @@ func TestDiscoveryRunnerDashError(t *testing.T) {
 			wantCalls []string
 		}{
 			{"from defaults read", true, readDashdoc, []string{readDashdoc}},
+			{"from the Setapp read", true, readSetapp, []string{readDashdoc, readSetapp}},
 			{"from defaults write", true, writeDashdoc, []string{readDashdoc, readSetapp, writeDashdoc}},
+			{"from the Setapp write", true, writeSetapp, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
 			{"from the first open", false, openDashdoc, []string{openDashdoc}},
 		}
 		for _, tt := range tests {
@@ -522,6 +763,7 @@ func TestDiscoveryRunnerDashError(t *testing.T) {
 					f := newFakeDash(t, nil)
 					opts := f.launchOptions(t)
 					opts.AutoSetup = tt.autoSetup
+					opts.SetappApps = []string{setappInstalled(t)}
 					scriptPrefsDisabled(f.runner)
 					f.runner.Script(openSetapp, "", nil)
 					f.runner.Script(tt.failing, "", runnerErr)
@@ -554,6 +796,7 @@ func TestDiscoveryPollFindsDash(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoSetup = false
+				scriptKeyMissing(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				f.startDashOn(t, openDashdoc, tt.startIn)
 				s := newService(t, opts)
@@ -577,10 +820,15 @@ func TestDiscoveryPollRunsOut(t *testing.T) {
 		name     string
 		handlers dashapitest.Handlers
 		// up: the status port answers, but /health fails the identity check.
-		up bool
+		up        bool
+		autoSetup bool
+		wantCalls []string
+		// wantMsg: with AutoSetup off it adds the -auto-setup advice.
+		wantMsg string
 	}{
-		{"Dash never answers", nil, false},
-		{"health never passes", dashapitest.Handlers{"GET /health": "health_not_ok"}, true},
+		{"Dash never answers", nil, false, false, []string{openDashdoc}, wantPollOffMsg},
+		{"health never passes", dashapitest.Handlers{"GET /health": "health_not_ok"}, true, false, []string{openDashdoc}, wantPollOffMsg},
+		{"Dash never answers, AutoSetup on", nil, false, true, []string{readDashdoc, writeDashdoc, openDashdoc}, wantPollMsg},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -590,17 +838,21 @@ func TestDiscoveryPollRunsOut(t *testing.T) {
 				if tt.up {
 					f.tr.SetPort(statusPort)
 				}
-				opts.AutoSetup = false
+				opts.AutoSetup = tt.autoSetup
+				scriptPrefsDisabled(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
 				s := newService(t, opts) // OpTimeout 30s: the poll limit comes first
 
 				start := time.Now()
 				_, err := listDocsets(t.Context(), s)
-				requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
+				msg := requireDashError(t, err, dashapi.Unavailable, dashapi.HintEnableDash)
 				if elapsed := time.Since(start); elapsed < pollLimit || elapsed > pollLimit+pollInterval {
 					t.Errorf("failed after %v, want after the %v poll", elapsed, pollLimit)
 				}
-				requireCalls(t, f.runner, openDashdoc)
+				if msg != tt.wantMsg {
+					t.Errorf("message = %q, want %q", msg, tt.wantMsg)
+				}
+				requireCalls(t, f.runner, tt.wantCalls...)
 				if !tt.up {
 					return
 				}
@@ -625,11 +877,14 @@ func TestDiscoveryRunnerKilled(t *testing.T) {
 		blocking   string        // the command that runs until its context ends
 		cancelAt   time.Duration // 0: the OpTimeout ends it
 		wantCancel bool
+		// wantCalls are the Runner calls, the blocking one last.
+		wantCalls []string
 	}{
-		{"OpTimeout during defaults read", true, readDashdoc, 0, false},
-		{"OpTimeout during open", false, openDashdoc, 0, false},
-		{"caller cancels during defaults read", true, readDashdoc, time.Second, true},
-		{"caller cancels during open", false, openDashdoc, time.Second, true},
+		{"OpTimeout during defaults read", true, readDashdoc, 0, false, []string{readDashdoc}},
+		{"OpTimeout during open", false, openDashdoc, 0, false, []string{openDashdoc}},
+		{"caller cancels during defaults read", true, readDashdoc, time.Second, true, []string{readDashdoc}},
+		{"caller cancels during the Setapp read", true, readSetapp, time.Second, true, []string{readDashdoc, readSetapp}},
+		{"caller cancels during open", false, openDashdoc, time.Second, true, []string{openDashdoc}},
 	}
 	const opTimeout = 2 * time.Second
 	for _, tt := range tests {
@@ -638,6 +893,7 @@ func TestDiscoveryRunnerKilled(t *testing.T) {
 				f := newFakeDash(t, nil)
 				opts := f.launchOptions(t)
 				opts.AutoSetup = tt.autoSetup
+				opts.SetappApps = []string{setappInstalled(t)}
 				opts.OpTimeout = opTimeout
 				scriptPrefsDisabled(f.runner)
 				f.runner.Script(openDashdoc, "", nil)
@@ -655,8 +911,8 @@ func TestDiscoveryRunnerKilled(t *testing.T) {
 				_, err := listDocsets(ctx, s)
 				elapsed := time.Since(start)
 				// Once the context ends the cycle stops: no defaults write,
-				// no Setapp read, no second open.
-				requireCalls(t, f.runner, tt.blocking)
+				// no further read, no second open.
+				requireCalls(t, f.runner, tt.wantCalls...)
 				if tt.wantCancel {
 					var de *dashapi.Error
 					if !errors.Is(err, context.Canceled) || errors.As(err, &de) {

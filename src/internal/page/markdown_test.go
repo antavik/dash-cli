@@ -116,8 +116,6 @@ func TestToMarkdown(t *testing.T) {
 	}
 }
 
-// TestToMarkdownConvertsOnlyTheNode checks that ToMarkdown renders the node it
-// is given, not its siblings or the rest of the document.
 func TestToMarkdownConvertsOnlyTheNode(t *testing.T) {
 	doc := testParse(t, `<html><body>
 <div id="before"><p>Before text.</p></div>
@@ -142,9 +140,8 @@ func TestToMarkdownConvertsOnlyTheNode(t *testing.T) {
 	}
 }
 
-// TestToMarkdownAnchoredSection runs the anchored pipeline: ExtractSection on a
-// heading anchor returns a new <div> with no parent (rule 2), and ToMarkdown
-// must convert that detached root like any other node.
+// TestToMarkdownAnchoredSection checks that ToMarkdown converts the parentless
+// <div> ExtractSection returns for a heading anchor (rule 2).
 func TestToMarkdownAnchoredSection(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -189,9 +186,9 @@ func TestToMarkdownAnchoredSection(t *testing.T) {
 	}
 }
 
-// TestToMarkdownGolden converts real pages through the page pipeline
-// (ExtractSection fallback, then ToMarkdown) and compares with
-// testdata/markdown_<name>.golden. Regenerate with: go test ./src/internal/page -update
+// TestToMarkdownGolden runs real pages through ExtractSection(doc, "") and
+// ToMarkdown and compares with testdata/markdown_<name>.golden.
+// Regenerate with: go test ./src/internal/page -update
 func TestToMarkdownGolden(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -263,8 +260,8 @@ func TestToMarkdownGolden(t *testing.T) {
 	}
 }
 
-// firstDiff describes where got and want first differ, line by line, so a
-// golden mismatch on a large page stays readable.
+// firstDiff describes the first line where got and want differ, so a golden
+// mismatch on a large page stays readable.
 func firstDiff(got, want string) string {
 	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
 	for i := range max(len(g), len(w)) {

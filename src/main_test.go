@@ -39,9 +39,8 @@ func TestMain(m *testing.M) {
 }
 
 // TestScript runs testdata/script, each script against its own fake Dash.
-// "exits <code> <cmd> [args...]" checks an exact exit code;
-// "mcpcall [-format f] <tool> <json-args>" calls one MCP tool through
-// "dash-cli mcp".
+// "exits <code> <cmd> [args...]" checks an exact exit code; "mcpcall
+// [-format f] <tool> <json-args>" calls one MCP tool through "dash-cli mcp".
 func TestScript(t *testing.T) {
 	testscript.Run(t, testscript.Params{
 		Dir:                 "testdata/script",
@@ -54,12 +53,10 @@ func TestScript(t *testing.T) {
 	})
 }
 
-// setupScript starts a fake Dash for one script: DefaultHandlers plus the
-// routes in an optional handlers.json in the script's work dir, a JSON object
-// of route to fixture name or "block", such as
-// {"GET /docsets/list": "trial_403"}. It sets DASH_API_URL, so every script
-// runs in override mode and never starts discovery, and DASH_ADDR, the
-// fake's host:port, for cmpenv on output that carries load_urls.
+// setupScript starts a fake Dash with DefaultHandlers plus the routes in an
+// optional handlers.json (route to fixture name or "block", such as
+// {"GET /docsets/list": "trial_403"}). DASH_API_URL keeps scripts off
+// discovery; DASH_ADDR, the fake's host:port, serves cmpenv on load_urls.
 func setupScript(env *testscript.Env) error {
 	handlers := dashapitest.DefaultHandlers()
 	data, err := os.ReadFile(filepath.Join(env.WorkDir, "handlers.json"))
@@ -77,26 +74,46 @@ func setupScript(env *testscript.Env) error {
 	srv := dashapitest.NewServer(env.T().(testing.TB), handlers)
 	env.Setenv("DASH_API_URL", srv.URL)
 	env.Setenv("DASH_ADDR", strings.TrimPrefix(srv.URL, "http://"))
-	// TestScript has no accessor for the whole environment, which mcpcall
-	// passes to the process it starts: keep a snapshot here. A script that
-	// runs "env" before mcpcall would need the current values instead.
+	// Isolate scripts from real agents: PATH holds only dash-cli, so install
+	// finds no claude or opencode, and agent configs live in the work dir.
+	binDir, err := dashCLIDir(env.Getenv("PATH"))
+	if err != nil {
+		return err
+	}
+	env.Setenv("PATH", binDir)
+	env.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(env.WorkDir, ".claude-config"))
+	env.Setenv("XDG_CONFIG_HOME", filepath.Join(env.WorkDir, ".config"))
+	// Snapshot the environment for mcpcall; testscript has no accessor for it.
+	// Changes a script makes with "env" do not reach mcpcall.
 	env.Values[envKey{}] = slices.Clone(env.Vars)
 	return nil
+}
+
+// dashCLIDir returns the first directory in path that holds an executable
+// dash-cli, which testscript.Main puts on PATH.
+func dashCLIDir(path string) (string, error) {
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, "dash-cli"))
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return dir, nil
+		}
+	}
+	return "", errors.New("setup: no dash-cli executable on PATH")
 }
 
 // envKey is the env.Values key of the script's environment at setup.
 type envKey struct{}
 
-// mcpcallTimeout bounds one mcpcall, so a hung server fails the script
-// instead of the whole test binary.
+// mcpcallTimeout makes a hung server fail the script, not the test binary.
 const mcpcallTimeout = 30 * time.Second
 
-// mcpcall starts "dash-cli mcp [-format f]" from the script's PATH with the
-// script's environment, calls tool with the JSON object args through an
-// mcp.Client over mcp.CommandTransport, and writes the result's text block
-// plus a newline to stdout and the server's stderr to stderr. It closes the
-// session and fails unless the server exits 0. It fails when the result is
-// an error; "! mcpcall" fails unless it is one.
+// mcpcall runs "dash-cli mcp [-format f]" with the script's PATH and
+// environment, calls tool with the JSON object args, and writes the result's
+// text block to stdout and the server's stderr to stderr. It fails if the
+// server exits non-zero or the result is an error; "! mcpcall" wants an error.
 func mcpcall(ts *testscript.TestScript, neg bool, args []string) {
 	flags := flag.NewFlagSet("mcpcall", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -116,7 +133,6 @@ func mcpcall(ts *testscript.TestScript, neg bool, args []string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mcpcallTimeout)
 	defer cancel()
-	// The context kills a server that hangs past mcpcallTimeout.
 	c := exec.CommandContext(ctx, bin, argv...) //nolint:gosec // bin is the test binary testscript.Main put on PATH as dash-cli.
 	c.Dir = ts.MkAbs(".")
 	c.Env = ts.Value(envKey{}).([]string)
@@ -134,8 +150,7 @@ func mcpcall(ts *testscript.TestScript, neg bool, args []string) {
 	if callErr != nil {
 		ts.Fatalf("mcpcall: call %s: %v", tool, callErr)
 	}
-	// Close returns CommandTransport's cmd.Wait error, an *exec.ExitError on
-	// a non-zero exit, so nil means the server exited 0.
+	// Close returns cmd.Wait's error, so nil means the server exited 0.
 	if closeErr != nil {
 		ts.Fatalf("mcpcall: dash-cli mcp did not exit cleanly: %v", closeErr)
 	}
@@ -156,8 +171,7 @@ func mcpcall(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
-// lookPath finds an executable named name on the script's PATH, which
-// testscript.Main prepends with the directory holding dash-cli.
+// lookPath finds an executable named name on the script's PATH.
 func lookPath(ts *testscript.TestScript, name string) string {
 	for _, dir := range filepath.SplitList(ts.Getenv("PATH")) {
 		p := filepath.Join(dir, name)
@@ -192,9 +206,8 @@ func exits(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
-// fakeName is a command only these tests register. It has one flag of its
-// own, -n, and takes at most one positional argument. fake2 has another flag,
-// -m, so the tests can check one command's help leaves out the other's flags.
+// Test-only commands: fake has -n and at most one argument; fake2 has -m, so
+// tests can check that a command's help leaves out other commands' flags.
 const (
 	fakeName     = "fake"
 	fakeUsage    = "fake [arg] [-n count]\tdo a fake thing"
@@ -207,9 +220,8 @@ const (
 
 var registerFake sync.Once
 
-// useFake registers the fake commands once per test binary: inside the test,
-// not in init, so they stay out of the real binary's help and -count=2 does
-// not register them twice.
+// useFake registers the fake commands once per test binary, not in init, so
+// they stay out of the real binary's help and -count=2 doesn't repeat them.
 func useFake(t *testing.T) {
 	t.Helper()
 	registerFake.Do(func() {
@@ -246,8 +258,7 @@ func useFake(t *testing.T) {
 	})
 }
 
-// parse runs parseCommandLine the way main does, with a fresh FlagSet and
-// Config.
+// parse runs parseCommandLine like main, with a fresh FlagSet and Config.
 func parse(argv []string) (cmd.Action, *config.Config, error) {
 	var cfg config.Config
 	action, err := parseCommandLine(newFlagSet(&cfg), &cfg, argv)
@@ -277,9 +288,8 @@ func TestParseCommandLineValid(t *testing.T) {
 		{"-format", "markdown", "-timeout", "5s", "fake", "x"},
 		{"fake", "-format", "markdown", "x"},
 		{"fake", "x", "-timeout=5s", "-api-url", "http://127.0.0.1:1"},
-		{"-v", "fake", "-no-auto-launch", "-no-auto-setup"},
-		// Unlike glinet-cli, the timeout is not checked here (design §9:
-		// every config check lives in WithService).
+		{"-v", "fake", "-no-auto-launch", "-auto-setup"},
+		// Parsing doesn't validate the timeout; WithService does (design §9).
 		{"-timeout", "0", "fake"},
 		{"fake", "-timeout", "-1s"},
 		{"-timeout", "0", "fake", "-h"},
@@ -321,12 +331,12 @@ func TestParseCommandLineInvalid(t *testing.T) {
 	}
 }
 
-// TestParseCommandLine is the parse table of the real commands main.go
-// imports (glinet-cli's pattern). Only parsing runs here, never an action.
+// TestParseCommandLine parses with the real commands main.go imports; no
+// action runs.
 func TestParseCommandLine(t *testing.T) {
-	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp"} {
+	for _, name := range []string{"docsets", "search", "page", "fts", "skill", "mcp", "install", "uninstall"} {
 		if _, ok := cmd.Lookup(name); !ok {
-			t.Fatalf("command %q is not registered: main.go must blank-import src/cmd/%s", name, name)
+			t.Fatalf("command %q is not registered: main.go must blank-import the src/cmd package that registers it", name)
 		}
 	}
 	const u = "http://127.0.0.1:1/Dash/x/page.html#frag"
@@ -335,7 +345,6 @@ func TestParseCommandLine(t *testing.T) {
 		wantErr    bool
 		wantFormat string // the global -format after parsing; "" means the default, json
 	}{
-		// Valid.
 		{args: []string{"docsets"}},
 		{args: []string{"search", "q", "-d", "a"}},
 		{args: []string{"search", "-d", "a,b", "q", "-limit", "5", "-no-snippets"}},
@@ -344,7 +353,7 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"page", u}},
 		{args: []string{"page", u, "-offset", "100"}},
 		{args: []string{"page", "-offset", "100", u}},
-		{args: []string{"fts", "enable", "ID"}},
+		{args: []string{"fts", "ID"}},
 		// Global flags before and after each command.
 		{args: []string{"-f", "markdown", "docsets"}, wantFormat: "markdown"},
 		{args: []string{"docsets", "-format", "markdown", "-timeout", "5s"}, wantFormat: "markdown"},
@@ -352,17 +361,18 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"search", "q", "-f", "markdown", "-d", "a", "-no-auto-launch"}, wantFormat: "markdown"},
 		{args: []string{"-timeout", "5s", "page", u}},
 		{args: []string{"page", u, "-api-url", "http://127.0.0.1:9", "-offset", "5", "-f", "markdown"}, wantFormat: "markdown"},
-		{args: []string{"-format", "markdown", "fts", "enable", "ID"}, wantFormat: "markdown"},
-		{args: []string{"fts", "enable", "ID", "-no-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
-		{args: []string{"fts", "-v", "enable", "ID"}},
+		{args: []string{"-format", "markdown", "fts", "ID"}, wantFormat: "markdown"},
+		{args: []string{"fts", "ID", "-auto-setup", "-f", "markdown"}, wantFormat: "markdown"},
+		{args: []string{"fts", "-v", "ID"}},
 		{args: []string{"skill"}},
 		{args: []string{"skill", "-f", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"mcp"}},
 		{args: []string{"mcp", "-format", "markdown"}, wantFormat: "markdown"},
 		{args: []string{"-f", "markdown", "mcp"}, wantFormat: "markdown"},
-		{args: []string{"-timeout", "100ms", "mcp", "-v", "-no-auto-setup"}},
+		{args: []string{"-timeout", "100ms", "mcp", "-v", "-auto-setup"}},
+		{args: []string{"install", "-y"}},
+		{args: []string{"uninstall", "-y"}},
 
-		// Invalid.
 		{args: []string{"docsets", "extra"}, wantErr: true},
 		{args: []string{"search"}, wantErr: true},
 		{args: []string{"search", "-d", "a"}, wantErr: true},
@@ -373,13 +383,13 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"page", "-offset", "5"}, wantErr: true},
 		{args: []string{"page", "a", "b"}, wantErr: true},
 		{args: []string{"fts"}, wantErr: true},
-		{args: []string{"fts", "enable"}, wantErr: true},
-		{args: []string{"fts", "enable", "a", "b"}, wantErr: true},
-		{args: []string{"fts", "disable", "x"}, wantErr: true},
-		{args: []string{"fts", "ID"}, wantErr: true},
+		{args: []string{"fts", "a", "b"}, wantErr: true},
+		{args: []string{"fts", "enable", "ID"}, wantErr: true},
 		{args: []string{"skill", "x"}, wantErr: true},
 		{args: []string{"mcp", "x"}, wantErr: true},
 		{args: []string{"mcp", "-format", "markdown", "x"}, wantErr: true},
+		{args: []string{"install", "x"}, wantErr: true},
+		{args: []string{"uninstall", "x"}, wantErr: true},
 		// An unknown flag on each command, including another command's flag.
 		{args: []string{"docsets", "-bogus"}, wantErr: true},
 		{args: []string{"docsets", "-limit", "5"}, wantErr: true},
@@ -387,8 +397,8 @@ func TestParseCommandLine(t *testing.T) {
 		{args: []string{"search", "q", "-d", "a", "-offset", "5"}, wantErr: true},
 		{args: []string{"page", u, "-bogus"}, wantErr: true},
 		{args: []string{"page", u, "-d", "a"}, wantErr: true},
-		{args: []string{"fts", "enable", "ID", "-bogus"}, wantErr: true},
-		{args: []string{"fts", "-bogus", "enable", "ID"}, wantErr: true},
+		{args: []string{"fts", "ID", "-bogus"}, wantErr: true},
+		{args: []string{"fts", "-bogus", "ID"}, wantErr: true},
 		{args: []string{"skill", "-bogus"}, wantErr: true},
 		{args: []string{"skill", "-offset", "5"}, wantErr: true},
 		{args: []string{"mcp", "-bogus"}, wantErr: true},
@@ -440,8 +450,8 @@ func TestParseCommandLineNoCommand(t *testing.T) {
 	}
 }
 
-// TestParseCommandLineGlobalFlags checks that global flags reach the Config
-// wherever they appear, and the command's own flags reach the command.
+// TestParseCommandLineGlobalFlags checks global flags reach the Config wherever
+// they appear, and command flags reach the command.
 func TestParseCommandLineGlobalFlags(t *testing.T) {
 	useFake(t)
 	tests := []struct {
@@ -467,13 +477,13 @@ func TestParseCommandLineGlobalFlags(t *testing.T) {
 	}
 
 	t.Run("api-url and switches", func(t *testing.T) {
-		args := []string{"-v", "fake", "-api-url", "http://127.0.0.1:9", "-no-auto-launch", "-no-auto-setup"}
+		args := []string{"-v", "fake", "-api-url", "http://127.0.0.1:9", "-no-auto-launch", "-auto-setup"}
 		_, cfg, err := parse(args)
 		if err != nil {
 			t.Fatalf("parseCommandLine(%q) error = %v", args, err)
 		}
-		if !cfg.Verbose || !cfg.NoAutoLaunch || !cfg.NoAutoSetup || cfg.APIURL != "http://127.0.0.1:9" {
-			t.Errorf("parseCommandLine(%q) config = %+v, want Verbose, NoAutoLaunch, NoAutoSetup and APIURL set", args, *cfg)
+		if !cfg.Verbose || !cfg.NoAutoLaunch || !cfg.AutoSetup || cfg.APIURL != "http://127.0.0.1:9" {
+			t.Errorf("parseCommandLine(%q) config = %+v, want Verbose, NoAutoLaunch, AutoSetup and APIURL set", args, *cfg)
 		}
 	})
 }
@@ -486,8 +496,8 @@ func setVersion(t *testing.T, v string) {
 	t.Cleanup(func() { version = old })
 }
 
-// TestVersion checks -version prints the build's version by itself: the
-// Config's Version is left empty, as parseCommandLine leaves it.
+// TestVersion checks -version prints the build version even though
+// parseCommandLine leaves Config.Version empty.
 func TestVersion(t *testing.T) {
 	useFake(t)
 	setVersion(t, "1.2.3")
@@ -509,8 +519,8 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// helpOutput parses args, which must give a help action, and returns what it
-// writes to stdout. Help never writes to stderr.
+// helpOutput returns the stdout of the help action args must parse to, and
+// fails if help writes to stderr.
 func helpOutput(t *testing.T, args []string) string {
 	t.Helper()
 	action, cfg, err := parse(args)
@@ -524,9 +534,8 @@ func helpOutput(t *testing.T, args []string) string {
 	return stdout
 }
 
-// wantUsageHead and wantUsageTail are the parts of the top-level help that do not
-// depend on the registered commands, copied from design §9. The commands
-// are listed between them.
+// wantUsageHead and wantUsageTail frame the command list in the top-level
+// help, as in design §9.
 const (
 	wantUsageHead = "Usage: dash-cli [flags] <command>\n\nCommands:\n"
 	wantUsageTail = `Environment:
@@ -536,7 +545,7 @@ Flags:
   -f, -format json|markdown   output format (default json)
   -timeout 30s                deadline for each operation
   -no-auto-launch             never launch Dash
-  -no-auto-setup              never write Dash preferences
+  -auto-setup                 let dash-cli turn on Dash's API in its preferences
   -api-url URL                Dash API base URL (env DASH_API_URL)
   -v                          debug logs to stderr
   -version                    print version and exit
@@ -579,7 +588,6 @@ func checkTopLevelHelp(t *testing.T, got string) {
 			t.Errorf("help shows a command's own flag (%q):\n%s", s, got)
 		}
 	}
-	// Every registered command is listed with its synopsis and summary.
 	for _, c := range cmd.All() {
 		for _, u := range c.Usage {
 			synopsis, summary, _ := strings.Cut(u, "\t")
@@ -610,7 +618,6 @@ func TestTopLevelHelp(t *testing.T) {
 // with its own flags and without global or other commands' flags.
 func TestCommandHelp(t *testing.T) {
 	useFake(t)
-	// Global flags stay out of a command's help.
 	globals := []string{"-api-url", "-timeout", "-no-auto-launch", "-format", "Environment:"}
 	fakeSynopsis, fakeSummary, _ := strings.Cut(fakeUsage, "\t")
 	fake2Synopsis, fake2Summary, _ := strings.Cut(fake2Usage, "\t")
@@ -668,8 +675,7 @@ func TestCommandHelp(t *testing.T) {
 }
 
 // TestEveryCommandHelp checks each registered command's help shows its forms
-// and none of the global flags, and that its flags do not clash with global
-// ones.
+// but no global flags, and that its flags don't clash with global ones.
 func TestEveryCommandHelp(t *testing.T) {
 	useFake(t)
 	for _, c := range cmd.All() {
@@ -745,9 +751,9 @@ func TestErrorLine(t *testing.T) {
 	}
 }
 
-// TestRun checks run hands the action a live context with no deadline, the
-// process's standard streams and the Config with Version set to the build's
-// version, and returns the action's error. The signal wiring is not tested.
+// TestRun checks run passes a live context with no deadline, the standard
+// streams and cfg with Version set, and returns the action's error. Signal
+// handling is not tested.
 func TestRun(t *testing.T) {
 	setVersion(t, "9.9.9")
 	want := errors.New("action failed")
@@ -779,8 +785,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// A synopsis wider than synopsisMax puts its summary on the next line, and
-// every summary starts in the same column.
+// TestPrintUsageAlignsSummaries checks a synopsis wider than synopsisMax gets
+// its summary on the next line, and every summary starts in the same column.
 func TestPrintUsageAlignsSummaries(t *testing.T) {
 	var b strings.Builder
 	printUsage(&b)
@@ -845,8 +851,7 @@ func skillShLines(md string) []string {
 	return lines
 }
 
-// shellMeta holds the characters that strings.Fields does not lex the way a
-// shell does: pipes, quotes, variables, redirects, separators and escapes.
+// shellMeta holds the characters strings.Fields doesn't lex like a shell.
 const shellMeta = "|\"'$`<>&;\\"
 
 // passesFormat reports whether args set -f or -format.
@@ -931,9 +936,9 @@ func TestCheckSkillExample(t *testing.T) {
 	}
 }
 
-// TestSkillExamples keeps the examples in SKILL.md valid: every line of its
-// ```sh blocks must parse as a dash-cli command line that passes -f (design
-// §14.5), and together they show the docsets, search, page workflow.
+// TestSkillExamples checks every ```sh line in SKILL.md parses as a dash-cli
+// command that passes -f (design §14.5), and that together they show the
+// docsets, search, page workflow.
 func TestSkillExamples(t *testing.T) {
 	lines := skillShLines(skills.SKILL)
 	if len(lines) == 0 {

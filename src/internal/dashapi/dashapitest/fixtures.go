@@ -1,8 +1,6 @@
-// Package dashapitest runs a fake Dash for tests: a real HTTP server
-// (NewServer) and an in-memory transport (NewTransport) over the same
-// handlers. Handlers map routes to fixtures captured from a real Dash and
-// embedded from testdata. The fake serves API routes and /Dash/ pages on one
-// port.
+// Package dashapitest runs a fake Dash for tests, as a real HTTP server
+// (NewServer) or an in-memory transport (NewTransport). Both serve API routes
+// and /Dash/ pages on one port from fixtures captured from a real Dash.
 package dashapitest
 
 import (
@@ -20,27 +18,24 @@ import (
 //go:embed testdata
 var testdata embed.FS
 
-// Handlers maps a route, "METHOD /path", to a fixture name or Block. A route
-// lookup tries the exact "METHOD /path" first, then the longest key that ends
-// in "/" and is a prefix of it, so "GET /Dash/" serves every page below
-// /Dash/. No match is a 404.
+// Handlers maps a route, "METHOD /path", to a fixture name or Block. Lookup
+// tries the exact route, then the longest key ending in "/" that prefixes it,
+// so "GET /Dash/" serves every page below /Dash/. No match is a 404.
 type Handlers map[string]string
 
 // Block is a handler that waits until the request context ends, then fails
 // the request with the context's error.
 const Block = "block"
 
-// bigPage is the handler value of the page generated in code. It is not a
-// fixture file, so testdata holds fixtures only.
+// bigPage names the page generated in code, so testdata holds fixtures only.
 const bigPage = "big_page"
 
 // addrPlaceholder in a fixture body is replaced with the host:port the
 // request was sent to, so captured load_urls point back at the fake.
 const addrPlaceholder = "{{DASH_ADDR}}"
 
-// DefaultHandlers maps each Dash route to its happy-path fixture, plus
-// GET /Dash/big/page.html to a page of about 120 KB for pagination tests.
-// Each call returns a new map, so a test may override routes in it.
+// DefaultHandlers maps each Dash route to its happy-path fixture, plus a
+// ~120 KB page for pagination tests. Each call returns a new map to override.
 func DefaultHandlers() Handlers {
 	return Handlers{
 		"GET /health":             "health_200",
@@ -60,7 +55,6 @@ type Request struct {
 	Port     int // the port the request was sent to
 }
 
-// reply is what a handler answers with.
 type reply struct {
 	status      int
 	contentType string
@@ -75,8 +69,7 @@ var notFound = reply{
 	body:        []byte("404 page not found\n"),
 }
 
-// fake holds the resolved routes and the requests received. Server and
-// Transport share it.
+// fake holds the resolved routes and received requests for Server and Transport.
 type fake struct {
 	routes map[string]reply
 
@@ -99,8 +92,7 @@ func newFake(t testing.TB, h Handlers) *fake {
 	return &fake{routes: routes}
 }
 
-// receive records a request and returns the reply for it, with the address
-// placeholder replaced by host.
+// receive records req and returns its reply, with addrPlaceholder set to host.
 func (f *fake) receive(req Request, host string) reply {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
@@ -132,7 +124,6 @@ func (f *fake) recorded() []Request {
 	return slices.Clone(f.requests)
 }
 
-// resolve turns a handler value into a reply.
 func resolve(name string) (reply, error) {
 	switch name {
 	case Block:
@@ -165,8 +156,7 @@ func loadFixture(name string) (reply, error) {
 	return reply{status: status, contentType: ctype, body: []byte(body)}, nil
 }
 
-// bigPageSections and bigPageParagraphs size the generated page to about
-// 120 KB.
+// The generated page is about 120 KB.
 const (
 	bigPageSections   = 114
 	bigPageParagraphs = 3

@@ -19,11 +19,9 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// Every action here runs with cfg.APIURL pointing at a dashapitest server,
-// so no test starts discovery or reaches the real Runner.
+// cfg.APIURL always points at a dashapitest server, so no test starts discovery.
 
-// runCommand parses args with the registered search command, as main does
-// after the command name, and runs the action against apiURL in format.
+// runCommand runs args as main does, against apiURL in format.
 func runCommand(t *testing.T, args []string, format, apiURL string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -37,14 +35,13 @@ func runCommand(t *testing.T, args []string, format, apiURL string) (string, err
 	if err != nil {
 		t.Fatalf("Parse(%q) error = %v", args, err)
 	}
-	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true, NoAutoSetup: true}
+	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true}
 	var out, errOut bytes.Buffer
 	err = action(t.Context(), cfg, cmd.IO{In: strings.NewReader(""), Out: &out, Err: &errOut})
 	return out.String(), err
 }
 
-// emitted is what cmd.Emit writes for out and err in format, a -format
-// value.
+// emitted is what cmd.Emit writes for out and err with -format format.
 func emitted(t *testing.T, format string, out any, err error) string {
 	t.Helper()
 	f, _, perr := render.ParseFormat(format)
@@ -56,8 +53,6 @@ func emitted(t *testing.T, format string, out any, err error) string {
 	return b.String()
 }
 
-// newService is a Service on the fake at apiURL, built directly, to compute
-// what the command should print.
 func newService(t *testing.T, apiURL string) *dash.Service {
 	t.Helper()
 	svc, err := dash.New(dash.Options{BaseURL: apiURL, OpTimeout: 5 * time.Second, Runner: dash.UnsupportedRunner{}})
@@ -67,8 +62,7 @@ func newService(t *testing.T, apiURL string) *dash.Service {
 	return svc
 }
 
-// searchQueries returns the query strings of the GET /search requests srv
-// received, in order.
+// searchQueries returns the queries of srv's GET /search requests, in order.
 func searchQueries(t *testing.T, srv *dashapitest.Server) []url.Values {
 	t.Helper()
 	var qs []url.Values
@@ -85,10 +79,9 @@ func searchQueries(t *testing.T, srv *dashapitest.Server) []url.Values {
 	return qs
 }
 
-// TestSearch checks the flags reach Search: the -d values joined with
-// commas, -limit as MaxResults (nil, so 100, when absent) and -no-snippets
-// as SearchSnippets=false (nil, so true, when absent), and that the result
-// is emitted in the chosen format.
+// TestSearch checks the flags reach Search: -d values comma-joined, -limit as
+// MaxResults (nil, so 100, if absent) and -no-snippets as SearchSnippets=false
+// (nil, so true, if absent).
 func TestSearch(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -177,9 +170,8 @@ func TestSearch(t *testing.T) {
 	}
 }
 
-// TestSearchLimitOutOfRange checks a given -limit reaches the Service even
-// when it is out of range, rather than being read as "not given": the
-// Service rejects it with an InvalidInput result and sends nothing.
+// TestSearchLimitOutOfRange checks an out-of-range -limit still reaches the
+// Service, which rejects it with InvalidInput and sends nothing.
 func TestSearchLimitOutOfRange(t *testing.T) {
 	for _, n := range []int{0, 1001} {
 		limit := strconv.Itoa(n)

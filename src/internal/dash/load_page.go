@@ -3,6 +3,7 @@ package dash
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -12,19 +13,20 @@ import (
 	"github.com/antavik/dash-cli/src/internal/page"
 )
 
-// LoadPage loads the documentation page loadURL points to, cut to the
-// section its fragment names, as Markdown, from rune offset on. LoadURL
-// echoes the input, on success and on every failure.
+const msgTooComplex = "The page is too complex to convert to Markdown."
+
+// LoadPage loads the page loadURL points to as Markdown, cut to the section
+// its fragment names, from rune offset on. LoadURL echoes the input through
+// dashapi.Printable; everything else uses the raw input.
 //
-// The load_url policy, the offset and the page size are checked before any
-// discovery or request. Discovery then runs as for every operation (the
-// user's decision; Python skips it), and the page request goes to the
-// load_url's own port, Dash's doc server. A chunk holds at most
-// (budget - envelope) * 4 bytes, where the envelope is the estimate of the
-// empty result carrying the load_url (design §11); follow NextOffset for the
-// rest.
+// The load_url policy, offset and page size are checked before any discovery
+// or request. Unlike Python, it then runs discovery (the user's decision). The
+// page is fetched from the load_url's own port (Dash's doc server). A chunk holds at most (budget - envelope) * 4
+// bytes (design §11); follow NextOffset for the rest. Every call refetches,
+// so a chunk never comes from a page Dash no longer serves; s.pages lets
+// paging convert the page only once.
 func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (DocumentationPage, error) {
-	out := DocumentationPage{LoadURL: loadURL}
+	out := DocumentationPage{LoadURL: dashapi.Printable(loadURL)}
 	target, err := Check(loadURL)
 	if err != nil {
 		return finish(out, err)
@@ -41,6 +43,10 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 			Hint: dashapi.HintUseSearchURL,
 		})
 	}
+	// Two fragments are two sections, so the key includes the anchor. The
+	// checked URL cannot contain NUL (url.Parse rejects it), so keys are unique.
+	anchor, _ := page.ParseFragment(loadURL)
+	key := target.String() + "\x00" + anchor
 
 	var body []byte
 	err = s.withDash(ctx, "load_page", func(ctx context.Context, c *dashapi.Client) error {
@@ -49,14 +55,29 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		return err
 	})
 	if err != nil {
+		// The page is stale or Dash is gone; the agent usually gives up on it.
+		s.pages.drop(key)
 		return finish(out, err)
 	}
-	// A conversion error is a bug, not a Dash failure, so it is mapped here,
-	// outside withDash, and leaves the health cache alone. withDash has
-	// already logged status=ok for the request, so the failure gets its own
-	// Error record, with no duration or status attr.
-	chunk, next, err := convertPage(body, loadURL, offset, room*4)
-	if err != nil {
+	sum := s.pages.digest(body)
+	md, hit := s.pages.get(key, sum, len(body))
+	var convErr error
+	if !hit {
+		md, convErr = s.markdown(body, anchor)
+	}
+	var chunk string
+	var next *int
+	if convErr == nil {
+		chunk, next, convErr = page.Paginate(md, offset, room*4)
+	}
+	// A conversion error is a bug, not a Dash failure: map it outside withDash
+	// (health cache untouched) and log it separately, since withDash logged
+	// status=ok. page.ErrTooComplex is instead a hostile or
+	// pathological page, reported with a fixed message.
+	if err := convErr; err != nil {
+		if errors.Is(err, page.ErrTooComplex) {
+			err = &dashapi.Error{Kind: dashapi.Failed, Msg: msgTooComplex, Err: err}
+		}
 		err = s.contract(ctx, err)
 		s.opts.Logger.LogAttrs(ctx, slog.LevelError, "page conversion failed",
 			slog.String("op", "load_page"),
@@ -64,22 +85,27 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		)
 		return finish(out, err)
 	}
+	// Cache the Markdown only while chunks remain.
+	switch {
+	case next == nil:
+		s.pages.drop(key)
+	case !hit:
+		s.pages.put(key, sum, len(body), md)
+	}
 	out.Content, out.NextOffset, out.Truncated = chunk, next, next != nil
 	return out, nil
 }
 
-// convertPage turns the page body into Markdown, cut to the section the
-// fragment of loadURL names and sanitized with Printable, and returns the
-// chunk of at most maxBytes from rune offset on.
-func convertPage(body []byte, loadURL string, offset, maxBytes int) (chunk string, next *int, err error) {
+// pageMarkdown is Service.markdown outside tests. An anchor of "" means the
+// whole page.
+func pageMarkdown(body []byte, anchor string) (string, error) {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
-		return "", nil, fmt.Errorf("parse page: %w", err)
+		return "", fmt.Errorf("parse page: %w", err)
 	}
-	anchor, _ := page.ParseFragment(loadURL)
 	md, err := page.ToMarkdown(page.ExtractSection(doc, anchor))
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	return page.Paginate(dashapi.Printable(md), offset, maxBytes)
+	return dashapi.Printable(md), nil
 }

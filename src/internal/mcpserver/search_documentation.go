@@ -9,9 +9,6 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// searchDocumentationSchema is the input schema: Python's parameters, types,
-// defaults and required set, plus descriptions and format. The range of
-// max_results is stated in its description, not as a keyword.
 var searchDocumentationSchema = json.RawMessage(`{
 	"type": "object",
 	"properties": {
@@ -25,8 +22,6 @@ var searchDocumentationSchema = json.RawMessage(`{
 	"additionalProperties": true
 }`)
 
-// searchDocumentationDescription is the Python text, verbatim, plus the
-// additive suffix.
 const searchDocumentationDescription = "\n" +
 	"    Search for documentation across docset identifiers and snippets.\n" +
 	"\n" +
@@ -44,8 +39,6 @@ const searchDocumentationDescription = "\n" +
 	"Dash's notices, such as \"Nothing found\", arrive in warning, not error. " +
 	"format (optional) selects the text block: json or markdown (md); without it, the server's -format (json unless set)."
 
-// searchDocumentationIn holds the tool's arguments. nil pointers take the
-// Service defaults, which equal the schema defaults.
 type searchDocumentationIn struct {
 	Query             string `json:"query"`
 	DocsetIdentifiers string `json:"docset_identifiers"`
@@ -53,8 +46,6 @@ type searchDocumentationIn struct {
 	MaxResults        *int   `json:"max_results"`
 }
 
-// searchDocumentationTool describes search_documentation. It is read-only
-// when discovery cannot change Dash's settings.
 func searchDocumentationTool(readOnly bool) *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "search_documentation",
@@ -64,7 +55,6 @@ func searchDocumentationTool(readOnly bool) *mcp.Tool {
 	}
 }
 
-// searchDocumentation maps the call to Service.Search.
 func searchDocumentation(svc *dash.Service) func(context.Context, searchDocumentationIn) (dash.SearchResults, error) {
 	return func(ctx context.Context, in searchDocumentationIn) (dash.SearchResults, error) {
 		return svc.Search(ctx, dash.SearchInput{

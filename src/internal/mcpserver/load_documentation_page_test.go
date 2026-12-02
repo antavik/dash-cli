@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// Page paths on the fake: docsetPath is served by page_docset (the
-// "GET /Dash/" route), bigPath by the generated page of about 120 KB, more
-// than one chunk.
+// docsetPath hits the fake's page_docset ("GET /Dash/") route; bigPath is a
+// generated page of about 120 KB, more than one chunk.
 const (
 	docsetPath = "/Dash/qrwirqkv/pkg.go.dev/context@go1.27.html"
 	bigPath    = "/Dash/big/page.html"

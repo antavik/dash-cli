@@ -16,11 +16,9 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// Every action here runs with cfg.APIURL pointing at a dashapitest server,
-// so no test starts discovery or reaches the real Runner.
+// cfg.APIURL always points at a dashapitest server, so no test starts discovery.
 
-// runCommand parses args with the registered fts command, as main does
-// after the command name, and runs the action against apiURL in format.
+// runCommand runs args as main does, against apiURL in format.
 func runCommand(t *testing.T, args []string, format, apiURL string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -34,14 +32,13 @@ func runCommand(t *testing.T, args []string, format, apiURL string) (string, err
 	if err != nil {
 		t.Fatalf("Parse(%q) error = %v", args, err)
 	}
-	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true, NoAutoSetup: true}
+	cfg := config.Config{Format: format, Timeout: 5 * time.Second, APIURL: apiURL, NoAutoLaunch: true}
 	var out, errOut bytes.Buffer
 	err = action(t.Context(), cfg, cmd.IO{In: strings.NewReader(""), Out: &out, Err: &errOut})
 	return out.String(), err
 }
 
-// emitted is what cmd.Emit writes for out and err in format, a -format
-// value.
+// emitted is what cmd.Emit writes for out and err with -format format.
 func emitted(t *testing.T, format string, out any, err error) string {
 	t.Helper()
 	f, _, perr := render.ParseFormat(format)
@@ -53,8 +50,6 @@ func emitted(t *testing.T, format string, out any, err error) string {
 	return b.String()
 }
 
-// newService is a Service on the fake at apiURL, built directly, to compute
-// what the command should print.
 func newService(t *testing.T, apiURL string) *dash.Service {
 	t.Helper()
 	svc, err := dash.New(dash.Options{BaseURL: apiURL, OpTimeout: 5 * time.Second, Runner: dash.UnsupportedRunner{}})
@@ -64,16 +59,15 @@ func newService(t *testing.T, apiURL string) *dash.Service {
 	return svc
 }
 
-// TestFTSEnable checks "fts enable ID" emits EnableFTS(ID) in the chosen
-// format, after asking Dash to enable that identifier.
+// TestFTSEnable checks "fts ID" asks Dash to enable ID and emits EnableFTS(ID).
 func TestFTSEnable(t *testing.T) {
 	tests := []struct {
 		name   string
 		args   []string
 		format string
 	}{
-		{"json", []string{"enable", "sowobjyd"}, "json"},
-		{"markdown", []string{"enable", "sowobjyd"}, "markdown"},
+		{"json", []string{"sowobjyd"}, "json"},
+		{"markdown", []string{"sowobjyd"}, "markdown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

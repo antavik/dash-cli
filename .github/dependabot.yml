@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # Go modules: one grouped PR a week instead of one per module.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      gomod:
+        patterns:
+          - "*"
+
+  # Actions are pinned to SHAs with a "# vX.Y.Z" comment; Dependabot bumps both.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

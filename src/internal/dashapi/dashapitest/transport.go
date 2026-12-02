@@ -13,9 +13,8 @@ import (
 	"testing"
 )
 
-// Transport is a fake Dash in memory: an http.RoundTripper that answers
-// without a socket. It starts no goroutines, so it works inside a synctest
-// bubble; build it there.
+// Transport is an in-memory fake Dash. It starts no goroutines, so it works
+// inside a synctest bubble; build it there.
 type Transport struct {
 	fake *fake
 
@@ -25,8 +24,7 @@ type Transport struct {
 
 var _ http.RoundTripper = (*Transport)(nil)
 
-// NewTransport returns a fake Dash serving h in memory. Every port answers
-// until SetPort is called.
+// NewTransport returns an in-memory fake Dash serving h on every port until SetPort.
 func NewTransport(t testing.TB, h Handlers) *Transport {
 	t.Helper()
 	return &Transport{fake: newFake(t, h)}
@@ -58,8 +56,7 @@ func (tr *Transport) Requests() []Request {
 
 // RoundTrip answers req from the handlers. A Block handler waits for the
 // request context and returns its error. A request whose context is already
-// done fails with the context's error and is not recorded, as a real
-// transport fails it before dialing.
+// done fails unrecorded, as a real transport fails it before dialing.
 func (tr *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		_ = req.Body.Close()

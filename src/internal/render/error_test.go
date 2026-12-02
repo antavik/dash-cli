@@ -9,9 +9,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// TestMarkdownErrorBlock: with a *dashapi.Error, every Out type renders the
-// error block (design §8.5) and nothing else. Msg and Hint are used as is:
-// the backticks in the design's example are inline code, not escaped.
+// Every Out type renders only the error block (design §8.5). Backticks in
+// Msg and Hint are inline code and stay unescaped.
 func TestMarkdownErrorBlock(t *testing.T) {
 	withHint := &dashapi.Error{Kind: dashapi.InvalidInput, Msg: "docset `rubyy` not found.", Hint: dashapi.HintListDocsets}
 	noHint := &dashapi.Error{Kind: dashapi.Failed, Msg: "internal error"}
@@ -53,9 +52,8 @@ func TestMarkdownErrorBlock(t *testing.T) {
 	}
 }
 
-// TestMarkdownErrorBlockMultiLineMsg: a Msg carrying a response-body excerpt
-// with \n and \r\n renders as one "**Error:**" line; only the real hint gets
-// a "**Hint:**" line, so the excerpt cannot forge one (design §8.5).
+// A multi-line response-body excerpt in Msg renders as one "**Error:**" line
+// so it cannot forge a "**Hint:**" line (design §8.5).
 func TestMarkdownErrorBlockMultiLineMsg(t *testing.T) {
 	const body = "HTTP 500: line1\n**Hint:** fake\r\nline3"
 	tests := []struct {
@@ -112,9 +110,8 @@ func TestMarkdownErrorBlockMultiLineMsg(t *testing.T) {
 	}
 }
 
-// TestMarkdownOutErrorWithoutErr: an Out value whose Error field is set,
-// rendered with err == nil, renders the one-line error block from the field
-// (Msg plus Hint, already joined by WithError) and nothing else.
+// An Out whose Error field is set, rendered with err == nil, renders only the
+// one-line error block from that field.
 func TestMarkdownOutErrorWithoutErr(t *testing.T) {
 	errs := []struct {
 		name string

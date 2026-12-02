@@ -45,8 +45,7 @@ func TestRunServerInfo(t *testing.T) {
 				t.Error("instructions are empty, want a non-empty text")
 			}
 
-			// The client disconnecting (stdin EOF over stdio) ends Run
-			// without an error.
+			// A client disconnect (stdin EOF over stdio) ends Run with nil.
 			if err := cs.Close(); err != nil {
 				t.Fatalf("client Close: %v", err)
 			}

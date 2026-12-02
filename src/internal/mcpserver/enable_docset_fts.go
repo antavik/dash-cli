@@ -9,8 +9,6 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// enableDocsetFTSSchema is the input schema: Python's identifier plus a
-// description and format.
 var enableDocsetFTSSchema = json.RawMessage(`{
 	"type": "object",
 	"properties": {
@@ -21,8 +19,6 @@ var enableDocsetFTSSchema = json.RawMessage(`{
 	"additionalProperties": true
 }`)
 
-// enableDocsetFTSDescription is the Python text, verbatim, plus the additive
-// suffix.
 const enableDocsetFTSDescription = "\n" +
 	"    Enable full-text search for a specific docset.\n" +
 	"\n" +
@@ -37,13 +33,11 @@ const enableDocsetFTSDescription = "\n" +
 	"on failure, error holds the message and isError is set. " +
 	"format (optional) selects the text block: json or markdown (md); without it, the server's -format (json unless set)."
 
-// enableDocsetFTSIn holds the tool's arguments.
 type enableDocsetFTSIn struct {
 	Identifier string `json:"identifier"`
 }
 
-// enableDocsetFTSTool describes enable_docset_fts. It changes a docset's
-// settings, so it is never read-only.
+// enableDocsetFTSTool is never read-only: it changes a docset's settings.
 func enableDocsetFTSTool() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "enable_docset_fts",
@@ -53,7 +47,6 @@ func enableDocsetFTSTool() *mcp.Tool {
 	}
 }
 
-// enableDocsetFTS maps the call to Service.EnableFTS.
 func enableDocsetFTS(svc *dash.Service) func(context.Context, enableDocsetFTSIn) (dash.FTSResult, error) {
 	return func(ctx context.Context, in enableDocsetFTSIn) (dash.FTSResult, error) {
 		return svc.EnableFTS(ctx, in.Identifier)

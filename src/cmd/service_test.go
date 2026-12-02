@@ -18,13 +18,11 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// No test here runs an action with an empty API URL: that would start real
-// discovery and could reach /usr/bin/open or /usr/bin/defaults. newOptions
-// tests only inspect the returned Options; WithService tests always point
-// cfg.APIURL at a dashapitest.NewServer.
+// No test runs an action with an empty API URL, which would start real
+// discovery and could run /usr/bin/open or /usr/bin/defaults: WithService
+// tests always point cfg.APIURL at a dashapitest.NewServer.
 
-// validConfig is a Config that newOptions accepts, as the flag defaults
-// leave it.
+// validConfig is a Config newOptions accepts, as the flag defaults leave it.
 func validConfig() config.Config {
 	return config.Config{Format: "json", Timeout: 30 * time.Second}
 }
@@ -63,10 +61,11 @@ func TestNewOptionsFields(t *testing.T) {
 		wantFormat  render.Format
 	}{
 		{
+			// Auto-setup is opt-in: by default discovery never writes prefs.
 			name:        "defaults",
 			cfg:         config.Config{Format: "json", Timeout: 30 * time.Second},
 			wantLaunch:  true,
-			wantSetup:   true,
+			wantSetup:   false,
 			wantTimeout: 30 * time.Second,
 			wantFormat:  render.FormatJSON,
 		},
@@ -74,35 +73,34 @@ func TestNewOptionsFields(t *testing.T) {
 			name:        "no auto launch",
 			cfg:         config.Config{Format: "markdown", Timeout: 5 * time.Second, NoAutoLaunch: true, APIURL: "http://127.0.0.1:1234"},
 			wantLaunch:  false,
-			wantSetup:   true,
+			wantSetup:   false,
 			wantBaseURL: "http://127.0.0.1:1234",
 			wantTimeout: 5 * time.Second,
 			wantFormat:  render.FormatMarkdown,
 		},
 		{
-			name:        "no auto setup",
-			cfg:         config.Config{Format: "md", Timeout: time.Minute, NoAutoSetup: true, APIURL: "http://localhost:50000"},
+			name:        "auto setup",
+			cfg:         config.Config{Format: "md", Timeout: time.Minute, AutoSetup: true, APIURL: "http://localhost:50000"},
 			wantLaunch:  true,
-			wantSetup:   false,
+			wantSetup:   true,
 			wantBaseURL: "http://localhost:50000",
 			wantTimeout: time.Minute,
 			wantFormat:  render.FormatMarkdown,
 		},
 		{
-			name:        "both off",
-			cfg:         config.Config{Format: "JSON", Timeout: time.Millisecond, NoAutoLaunch: true, NoAutoSetup: true},
+			name:        "no auto launch, auto setup",
+			cfg:         config.Config{Format: "JSON", Timeout: time.Millisecond, NoAutoLaunch: true, AutoSetup: true},
 			wantLaunch:  false,
-			wantSetup:   false,
+			wantSetup:   true,
 			wantTimeout: time.Millisecond,
 			wantFormat:  render.FormatJSON,
 		},
 		{
-			// The format flag defaults to "json", but an empty value is
-			// ParseFormat's "not set" and falls back to JSON.
+			// An empty format is ParseFormat's "not set": JSON.
 			name:        "empty format",
 			cfg:         config.Config{Format: "", Timeout: time.Second},
 			wantLaunch:  true,
-			wantSetup:   true,
+			wantSetup:   false,
 			wantTimeout: time.Second,
 			wantFormat:  render.FormatJSON,
 		},
@@ -127,6 +125,13 @@ func TestNewOptionsFields(t *testing.T) {
 			}
 			if opts.OpTimeout != tt.wantTimeout {
 				t.Errorf("OpTimeout = %v, want %v", opts.OpTimeout, tt.wantTimeout)
+			}
+			wantSetapp := []string{
+				"/Applications/Setapp/Dash.app",
+				filepath.Join(home, "Applications", "Setapp", "Dash.app"),
+			}
+			if !slices.Equal(opts.SetappApps, wantSetapp) {
+				t.Errorf("SetappApps = %q, want %q", opts.SetappApps, wantSetapp)
 			}
 			wantStatus := filepath.Join(home, "Library", "Application Support", "Dash", ".dash_api_server", "status.json")
 			if opts.StatusFile != wantStatus {
@@ -163,9 +168,8 @@ func TestNewOptionsRunner(t *testing.T) {
 	}
 }
 
-// The Service's logs go to stderr (design §12), i.e. stdio.Err, never to
-// stdout, which carries only results; -v (cfg.Verbose) reaches the logger.
-// Level filtering itself is TestNewLogger's job.
+// Logs go to stdio.Err (design §12), never to stdout, which carries only
+// results; -v reaches the logger. TestNewLogger covers level filtering.
 func TestNewOptionsLoggerWritesToStderr(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cfg := validConfig()
@@ -208,7 +212,6 @@ func TestNewLogger(t *testing.T) {
 			log.Warn("warn-record", "op", "search")
 			got := w.String()
 
-			// Text handler records: key=value pairs.
 			if !strings.Contains(got, "level=WARN") || !strings.Contains(got, "msg=warn-record") || !strings.Contains(got, "op=search") {
 				t.Errorf("output = %q, want a text Warn record", got)
 			}
@@ -233,8 +236,7 @@ func TestWithServiceUsageErrors(t *testing.T) {
 		name   string
 		modify func(*config.Config)
 	}{
-		// One newOptions error, to show WithService passes it through;
-		// TestNewOptionsUsageErrors covers the rest.
+		// One pass-through case; TestNewOptionsUsageErrors covers the rest.
 		{"zero timeout", func(c *config.Config) { c.Timeout = 0 }},
 		{"non-loopback api url", func(c *config.Config) { c.APIURL = "http://example.com:80" }},
 		{"https api url", func(c *config.Config) { c.APIURL = strings.Replace(srv.URL, "http://", "https://", 1) }},
@@ -307,8 +309,7 @@ func TestWithServiceCallsFn(t *testing.T) {
 			if !errors.Is(err, errDone) {
 				t.Errorf("action error = %v, want fn's error", err)
 			}
-			// fn's error comes back as is: wrapping it in ErrUsage would turn
-			// exit 1 into exit 2 in main.exitCode.
+			// Wrapping fn's error in ErrUsage would turn exit 1 into exit 2.
 			if errors.Is(err, ErrUsage) {
 				t.Errorf("action error = %v wraps ErrUsage, want fn's error unwrapped", err)
 			}
@@ -334,9 +335,8 @@ func TestWithServiceCallsFn(t *testing.T) {
 	}
 }
 
-// The timeout bounds each operation (Options.OpTimeout), never the action:
-// dash-cli mcp runs for hours on one context. A 1ns timeout would expire
-// at once if WithService built its context from it.
+// -timeout bounds each operation, never the action, because dash-cli mcp runs
+// for hours on one context. A 1ns timeout on the action would expire at once.
 func TestWithServiceContextHasNoDeadline(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
@@ -361,9 +361,8 @@ func TestWithServiceContextHasNoDeadline(t *testing.T) {
 	}
 }
 
-// fn's ctx derives from the action's ctx, so SIGINT/SIGTERM from main's
-// signal.NotifyContext reaches the operations (exit 130, design §9). Parent to
-// child cancellation is synchronous for stdlib contexts.
+// SIGINT/SIGTERM from main's signal.NotifyContext must reach the operations
+// (exit 130, design §9). Stdlib contexts propagate cancellation synchronously.
 func TestWithServiceContextFollowsParentCancel(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
@@ -429,8 +428,7 @@ func TestWithServiceTimeoutBoundsOperation(t *testing.T) {
 	}
 }
 
-// Without a home directory there is no status file to discover: that is a
-// usage error, unless -api-url makes discovery unnecessary.
+// No home means no status file: a usage error unless -api-url is set.
 func TestNewOptionsNoHome(t *testing.T) {
 	t.Run("discovery", func(t *testing.T) {
 		t.Setenv("HOME", "")

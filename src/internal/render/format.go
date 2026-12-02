@@ -1,8 +1,5 @@
-// Package render turns the dash Out types into the text both front ends
-// print: compact JSON or Markdown (design §8.5). format.go holds the format
-// parser, the JSON encoder, the Markdown dispatcher and the helpers every
-// Markdown file shares; each other file renders one Out type. The package is
-// pure: no I/O and no globals.
+// Package render formats the dash Out types as compact JSON or Markdown for
+// both front ends (design §8.5). It is pure: no I/O and no globals.
 package render
 
 import (
@@ -35,9 +32,8 @@ func (f Format) String() string {
 	}
 }
 
-// ParseFormat parses a format name: json, markdown or md, case-insensitive.
-// An empty s is not an error: it returns set == false, and the caller falls
-// back to its default.
+// ParseFormat parses json, markdown or md, case-insensitively. An empty s
+// returns set == false so the caller can apply its default.
 func ParseFormat(s string) (f Format, set bool, err error) {
 	switch strings.ToLower(s) {
 	case "":
@@ -52,8 +48,7 @@ func ParseFormat(s string) (f Format, set bool, err error) {
 }
 
 // JSON returns out as compact JSON with HTML escaping off and no trailing
-// newline. The Out types always encode; a value that does not gets a fixed
-// error object instead.
+// newline. A value that fails to encode yields a fixed error object.
 func JSON(out any) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -64,10 +59,9 @@ func JSON(out any) string {
 	return string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 }
 
-// Markdown renders out, one of the four dash Out types, as Markdown with no
-// trailing newline of its own. When err is
-// non-nil, or out carries an error, it renders the error block instead.
-// Any other type falls back to JSON(out).
+// Markdown renders a dash Out type as Markdown with no trailing newline, or
+// the error block when err is non-nil or out carries an error. Any other type
+// falls back to JSON(out).
 func Markdown(out any, err error) string {
 	if err != nil {
 		return errorBlock(err)
@@ -86,12 +80,10 @@ func Markdown(out any, err error) string {
 	}
 }
 
-// single makes s safe for a one-line Markdown context: line breaks collapse
-// as in oneLine, and backslashes, backticks and the characters that open
-// emphasis, links or raw HTML (* _ [ ] < >) are backslash-escaped, so the
-// value can neither open a code span, emphasis, a link or an HTML tag nor
-// eat the next character. CommonMark allows a backslash before any ASCII
-// punctuation, so the escapes render as the literal characters.
+// single makes s safe for a one-line Markdown context: line breaks
+// collapse and \ ` * _ [ ] < > are backslash-escaped, so s cannot open a code
+// span, emphasis, link or HTML tag, or eat the next character. CommonMark
+// renders a backslash-escaped ASCII punctuation character literally.
 func single(s string) string {
 	s = oneLine(s)
 	var b strings.Builder
@@ -106,9 +98,9 @@ func single(s string) string {
 	return b.String()
 }
 
-// oneLine collapses every run of line breaks in s to one space and leaves
-// everything else as is. The error block uses it on Msg and Hint, whose
-// backticks are inline code on purpose.
+// oneLine collapses each run of line breaks to one space and changes nothing
+// else. The error block uses it because Msg and Hint use backticks as inline
+// code on purpose.
 func oneLine(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -127,10 +119,10 @@ func oneLine(s string) string {
 	return b.String()
 }
 
-// code returns s as one inline code span whose content, as CommonMark reads
-// it, is byte-equal to s: the fence is one backtick longer than the longest
-// run in s, and a space pads each side when s starts or ends with a backtick
-// or would otherwise lose a space of its own to the stripping rule.
+// code returns s as one inline code span whose CommonMark content is
+// byte-equal to s. The fence is one backtick longer than the longest run in s.
+// Spaces pad both sides when s starts or ends with a backtick or would
+// otherwise lose its own spaces to the stripping rule.
 func code(s string) string {
 	longest, run := 0, 0
 	for i := 0; i < len(s); i++ {
@@ -150,8 +142,8 @@ func code(s string) string {
 	return fence + pad + s + pad + fence
 }
 
-// fields joins the non-empty label: value pairs with " · ", each value
-// through single. kv alternates labels and values.
+// fields joins the non-empty "label: value" pairs of kv with " · ",
+// escaping each value with single.
 func fields(kv ...string) string {
 	parts := make([]string, 0, len(kv)/2)
 	for i := 0; i+1 < len(kv); i += 2 {
@@ -163,8 +155,6 @@ func fields(kv ...string) string {
 	return strings.Join(parts, " · ")
 }
 
-// header returns the list header: "N results" ("1 result"), plus
-// " (truncated)".
 func header(n int, truncated bool) string {
 	h := fmt.Sprintf("%d results", n)
 	if n == 1 {
@@ -176,7 +166,6 @@ func header(n int, truncated bool) string {
 	return h
 }
 
-// deref returns *p, or "" for nil.
 func deref(p *string) string {
 	if p == nil {
 		return ""

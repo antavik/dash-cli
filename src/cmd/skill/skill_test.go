@@ -13,8 +13,6 @@ import (
 	"github.com/antavik/dash-cli/src/skills"
 )
 
-// parseSkill parses args with the registered skill command, as main does
-// after the command name.
 func parseSkill(t *testing.T, args []string) (cmd.Action, error) {
 	t.Helper()
 	c, ok := cmd.Lookup("skill")
@@ -51,10 +49,8 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestSkill checks skill prints the embedded SKILL.md exactly, and builds no
-// Service: configs that WithService would reject as usage errors still
-// print it. None of them can start discovery, because skill never reaches
-// dash.New.
+// TestSkill checks skill prints SKILL.md exactly without building a Service:
+// configs WithService would reject still print it, and discovery never starts.
 func TestSkill(t *testing.T) {
 	tests := []struct {
 		name string

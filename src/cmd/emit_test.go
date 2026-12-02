@@ -11,7 +11,6 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// bufIO returns an IO over fresh buffers and the two output buffers.
 func bufIO() (IO, *bytes.Buffer, *bytes.Buffer) {
 	var out, errOut bytes.Buffer
 	return IO{In: bytes.NewReader(nil), Out: &out, Err: &errOut}, &out, &errOut
@@ -43,8 +42,7 @@ func TestEmitWritesResult(t *testing.T) {
 	}
 }
 
-// An expected failure still prints its error result on stdout, and Emit hands
-// the same error back so main can pick the exit code.
+// Emit also returns the error, so main can pick the exit code.
 func TestEmitWritesErrorResult(t *testing.T) {
 	de := &dashapi.Error{Kind: dashapi.InvalidInput, Msg: "query must not be empty", Hint: dashapi.HintListDocsets}
 	failed := dash.SearchResults{}.WithError(de)
@@ -70,7 +68,6 @@ func TestEmitWritesErrorResult(t *testing.T) {
 	}
 }
 
-// An interrupted operation prints nothing: main exits 130 with stdout empty.
 func TestEmitCanceledWritesNothing(t *testing.T) {
 	for _, f := range []render.Format{render.FormatJSON, render.FormatMarkdown} {
 		t.Run(f.String(), func(t *testing.T) {
@@ -86,15 +83,14 @@ func TestEmitCanceledWritesNothing(t *testing.T) {
 	}
 }
 
-// failWriter fails every write.
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errWrite }
 
 var errWrite = errors.New("stdout closed")
 
-// A failed write is returned only when the operation succeeded; otherwise
-// the operation's error wins, so the exit code follows the operation.
+// A write error is returned only when the operation succeeded, so the exit
+// code follows the operation.
 func TestEmitWriteFailure(t *testing.T) {
 	opErr := &dashapi.Error{Kind: dashapi.Unavailable, Msg: "Dash API not found."}
 	tests := []struct {

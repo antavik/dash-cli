@@ -42,7 +42,7 @@ mcpcall load_documentation_page '{"load_url":"http://'$DASH_ADDR'/Dash/big/page.
 cmp stdout page.json
 
 # An unknown docset is an error result on both surfaces, with the same text.
-exits 1 dash-cli fts enable nosuchid
+exits 1 dash-cli fts nosuchid
 cp stdout fts.json
 ! mcpcall enable_docset_fts '{"identifier":"nosuchid"}'
 cmp stdout fts.json

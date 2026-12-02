@@ -24,8 +24,7 @@ func validSearch() SearchInput {
 	return SearchInput{Query: "WithTimeout", DocsetIdentifiers: "qrwirqkv,sowobjyd"}
 }
 
-// searchQuery returns the query parameters of the one /search request the
-// fake received.
+// searchQuery returns the query of the one /search request the fake got.
 func searchQuery(t *testing.T, f *fakeDash) url.Values {
 	t.Helper()
 	var found []dashapitest.Request
@@ -114,8 +113,6 @@ func TestSearchReturnsResults(t *testing.T) {
 	})
 }
 
-// TestSearchDiscovery checks that Search goes through discovery (withDash),
-// not only the override.
 func TestSearchDiscovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -205,11 +202,10 @@ func TestSearchWarning(t *testing.T) {
 	}
 }
 
-// TestSearchBudget checks that a lowered budget truncates the results to
-// the per-copy budget minus the envelope (the estimate of the empty
-// result with its warnings), and that the warning says how many were kept. The budgets fall
-// between item boundaries, so an envelope a few tokens off gives the same
-// result.
+// TestSearchBudget checks that a lowered budget truncates results to the
+// per-copy budget minus the envelope (the empty result with its warnings),
+// and that the warning gives the kept count. Budgets fall between item
+// boundaries to tolerate a slightly-off envelope.
 func TestSearchBudget(t *testing.T) {
 	// The envelope holds the truncation notice at its longest (3 of 3).
 	env := estimate(SearchResults{Results: []dashapi.SearchResult{}, Warning: strPtr(truncatedWarning(3, 3))})

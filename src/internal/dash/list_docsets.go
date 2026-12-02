@@ -6,9 +6,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// ListDocsets returns the installed docsets, as many as fit the per-copy
-// budget minus the envelope (the estimate of the empty result). Total is the
-// full count, so a truncated list still says how many Dash has.
+// ListDocsets returns as many installed docsets as fit the per-copy budget
+// minus the envelope (the empty result's estimate). Total is the full count.
 func (s *Service) ListDocsets(ctx context.Context) (DocsetResults, error) {
 	out := DocsetResults{Docsets: []dashapi.Docset{}}
 	var all []dashapi.Docset

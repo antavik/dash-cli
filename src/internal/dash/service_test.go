@@ -23,8 +23,7 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
 
-// The ports the tests use. The transport is in memory, so they only have to
-// be distinct.
+// Test ports. The transport is in memory, so they only need to be distinct.
 const (
 	overridePort = 50001 // the port of the -api-url override
 	statusPort   = 50123 // the port status.json names
@@ -365,6 +364,7 @@ func TestDiscoveryFailsWithLaunchAndSetupOff(t *testing.T) {
 				f := newFakeDash(t, tt.handlers)
 				opts := f.discoveryOptions(tt.setup(t, f))
 				opts.AutoLaunch, opts.AutoSetup = false, false
+				scriptKeyMissing(f.runner)
 				s := newService(t, opts)
 
 				_, err := listDocsets(t.Context(), s)
@@ -374,6 +374,7 @@ func TestDiscoveryFailsWithLaunchAndSetupOff(t *testing.T) {
 						t.Errorf("request %+v sent, want only /health checks", r)
 					}
 				}
+				// With both opt-ins off the cycle runs no command at all.
 				requireNoRunnerCalls(t, f.runner)
 			})
 		})
@@ -553,11 +554,9 @@ func TestOperationLogRecord(t *testing.T) {
 	}
 }
 
-// TestTransportShared checks that every client of one Service, the health
-// check's included, sends over one transport: with the default transport,
-// sequential requests reuse one keep-alive connection. A transport per
-// client would open a connection per client. The server is a real loopback
-// listener, so this test runs outside synctest.
+// TestTransportShared checks that every client of one Service, health check
+// included, shares one transport, so sequential requests reuse one keep-alive
+// connection. It uses a real loopback listener, so it runs outside synctest.
 func TestTransportShared(t *testing.T) {
 	tests := []struct {
 		name     string

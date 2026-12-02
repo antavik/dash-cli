@@ -9,7 +9,8 @@ import (
 
 // ExtractSection returns the part of doc that anchor points to:
 //
-//  1. the element with that id or, failing that, the <a> with that name;
+//  1. the element with that id or, failing that, the <a> with that name,
+//     ignoring elements the converter removes (script, template, img, ...);
 //  2. a heading gives the heading plus its following siblings up to the next
 //     heading of the same or a higher level, moved into a new <div>;
 //  3. a thin element (a, span) right before a heading gives that heading's
@@ -31,7 +32,9 @@ func ExtractSection(doc *html.Node, anchor string) *html.Node {
 
 // anchorSection applies rules 1–4, or returns nil when they find nothing.
 func anchorSection(doc *html.Node, anchor string) *html.Node {
-	el := findElement(doc, func(n *html.Node) bool { return attr(n, "id") == anchor })
+	// An element the converter removes never matches: ToMarkdown renders it
+	// as nothing, and the not-found fallback gives the page instead.
+	el := findElement(doc, func(n *html.Node) bool { return !skippedByConverter(n) && attr(n, "id") == anchor })
 	if el == nil {
 		el = findElement(doc, func(n *html.Node) bool { return n.DataAtom == atom.A && attr(n, "name") == anchor })
 	}
@@ -96,7 +99,7 @@ func headingAfter(el *html.Node) *html.Node {
 }
 
 // strippedBody removes nav, aside, header and footer elements from doc and
-// returns its body, or doc itself if it has no body.
+// returns its body, or doc if it has none.
 func strippedBody(doc *html.Node) *html.Node {
 	var noise []*html.Node
 	var walk func(*html.Node)
@@ -123,7 +126,7 @@ func strippedBody(doc *html.Node) *html.Node {
 }
 
 // findElement returns the first element at or under n, in document order,
-// for which match is true, or nil.
+// that matches, or nil.
 func findElement(n *html.Node, match func(*html.Node) bool) *html.Node {
 	if n.Type == html.ElementNode && match(n) {
 		return n
@@ -136,7 +139,6 @@ func findElement(n *html.Node, match func(*html.Node) bool) *html.Node {
 	return nil
 }
 
-// headingLevel returns 1–6 for an h1–h6 element and 0 for any other node.
 func headingLevel(n *html.Node) int {
 	if n.Type != html.ElementNode {
 		return 0

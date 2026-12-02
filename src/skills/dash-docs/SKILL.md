@@ -28,7 +28,9 @@ docs browser) and returns pages as Markdown. It launches Dash when needed.
 
 3. Load a result's page by its `load_url`. Single-quote the URL in your
    shell whenever it has more than letters, digits and `/.:@_-`: load_urls
-   can hold `?`, `&`, `#`, `(`, `)` and spaces, which zsh and bash expand:
+   can hold `?`, `&`, `#`, `(`, `)` and spaces, which zsh and bash expand.
+   A load_url never holds a `'` (dash-cli encodes it as `%27`), so single
+   quotes are always safe:
 
    ```sh
    dash-cli page http://127.0.0.1:50001/Dash/ezfkjafw/pkg.go.dev/context@go1.27.html -f md
@@ -70,7 +72,7 @@ section, replace everything from `#` on (or add it when there is none) with
 An operation failure (exit 1, 3, 4, 5, or 2 for invalid input) still writes
 the result to stdout with `error` set, often with a hint on what to do next,
 and one line to stderr. A usage error (exit 2) leaves stdout empty and prints
-the cause and the usage to stderr.
+the cause to stderr.
 
 | Code | Meaning | What to do |
 |---|---|---|
@@ -81,6 +83,8 @@ the cause and the usage to stderr.
 | 4 | Dash trial expired | stop; tell the user, do not retry |
 | 5 | timeout | retry once, or raise `-timeout 60s` |
 
+Never pass `-auto-setup` unless the user asks for it: it changes Dash's settings.
+
 ## Full-text search
 
 A docset whose `full_text_search` is `disabled` only matches names. Enable
@@ -88,7 +92,7 @@ full-text search only when the user wants it, since it changes Dash's
 settings:
 
 ```sh
-dash-cli fts enable ezfkjafw -f json
+dash-cli fts ezfkjafw -f json
 ```
 
 ## Install
@@ -99,5 +103,8 @@ Install or update this skill from the binary, so it always matches it:
 mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md
 ```
 
-Recommended permission, so each call needs no approval: allow
-`Bash(dash-cli:*)` in `.claude/settings.json`.
+Recommended permissions, so lookups need no approval: allow
+`Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)` and
+`Bash(dash-cli page:*)` in `.claude/settings.json`. Put the command right
+after `dash-cli`, as above, so they match. `install`, `uninstall` and `fts`
+stay behind approval on purpose: they change files or Dash's settings.

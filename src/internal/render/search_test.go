@@ -100,15 +100,13 @@ func TestMarkdownSearchOmitsNullAndEmpty(t *testing.T) {
 	assertNoEmptyFieldMarks(t, gotNil)
 	assertLoadURLLine(t, gotNil, base.LoadURL)
 
-	// Empty Type is omitted too.
 	noType := base
 	noType.Type = ""
 	assertNoEmptyFieldMarks(t, Markdown(dash.SearchResults{Results: []dashapi.SearchResult{noType}}, nil))
 }
 
-// The load_url is a line of its own holding one code span, byte-equal to the
-// JSON value; the fence is one longer than the longest backtick run, padded
-// with a space when the value starts or ends with a backtick (CommonMark).
+// The load_url is a line holding one code span byte-equal to the JSON value,
+// padded with spaces when it starts or ends with a backtick (CommonMark).
 func TestMarkdownSearchLoadURLFence(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -235,8 +233,6 @@ func TestMarkdownSearchWarning(t *testing.T) {
 	})
 }
 
-// TestMarkdownSearchHostile renders values that try to break out of their
-// Markdown context.
 func TestMarkdownSearchHostile(t *testing.T) {
 	results := hostileSearchResults()
 	got := Markdown(dash.SearchResults{Results: results}, nil)
@@ -258,8 +254,8 @@ func TestMarkdownSearchHostile(t *testing.T) {
 	}
 }
 
-// TestMarkdownSearchHostileEscapes: every single-line search field, and the
-// warning, escapes raw HTML and emphasis (design §8.5).
+// Every single-line search field and the warning escape raw HTML and
+// emphasis (design §8.5).
 func TestMarkdownSearchHostileEscapes(t *testing.T) {
 	fields := []struct {
 		name string

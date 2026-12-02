@@ -1,6 +1,6 @@
 # dash-cli — Go design
 
-Status: **Draft v7.3** (M0 spike findings: pages come from a separate doc server; see §17) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
+Status: **Draft v7.7** (A-102 security audit fixes; see §17 and docs/security/2026-12-01-security-audit.md) · Date: 2026-11-29 · Repo: `~/Repos/dash-cli` · Scope: design only, no implementation yet
 
 ## 1. Context
 
@@ -77,7 +77,7 @@ It is **not a web server** and never listens on a socket. Its only network traff
 
 ```mermaid
 flowchart LR
-    MAIN["src/main.go<br/>global flags · parseCommandLine · help · run<br/>blank-imports src/cmd/*"] --> CMDS["src/cmd/&lt;name&gt;/<br/>docsets · search · page · fts · mcp · skill<br/>(self-register via cmd.Register)"]
+    MAIN["src/main.go<br/>global flags · parseCommandLine · help · run<br/>blank-imports src/cmd/*"] --> CMDS["src/cmd/&lt;name&gt;/<br/>docsets · search · page · fts · install · mcp · skill<br/>(self-register via cmd.Register)"]
     CMDS --> CMD["src/cmd<br/>Command · Register · IO · Action<br/>ParseArgs · WithService · Emit"]
     CMDS -->|mcp| MCPS["internal/mcpserver<br/>one file per tool"]
     CMD --> SVC
@@ -119,7 +119,7 @@ flowchart LR
 │   │   ├── docsets/docsets.go        # "dash-cli docsets"
 │   │   ├── search/search.go          # "dash-cli search <query> -d id[,id]"
 │   │   ├── page/page.go              # "dash-cli page <load_url> [-offset n]"
-│   │   ├── fts/fts.go                # "dash-cli fts enable <identifier>"
+│   │   ├── fts/fts.go                # "dash-cli fts <identifier>"
 │   │   ├── mcp/mcp.go                # "dash-cli mcp": mcpserver.Run over stdio
 │   │   └── skill/skill.go            # "dash-cli skill": print embedded SKILL.md
 │   ├── internal/
@@ -136,7 +136,7 @@ flowchart LR
 │   │   ├── dash/                     # Service: ONE FILE PER OPERATION
 │   │   │   ├── service.go            #   Service, Options, New, withDash
 │   │   │   ├── resolver.go  runner.go  urlpolicy.go  budget.go  types.go (Out types)
-│   │   │   ├── list_docsets.go  search.go  load_page.go  enable_fts.go
+│   │   │   ├── list_docsets.go  search.go  load_page.go  enable_fts.go  pagecache.go
 │   │   ├── page/                     # fragment.go section.go markdown.go paginate.go
 │   │   ├── render/                   # format.go docsets.go search.go page.go fts.go error.go
 │   │   └── mcpserver/                # server.go result.go + ONE FILE PER TOOL (schema literal + description + handler)
@@ -174,7 +174,8 @@ type Client struct{ base url.URL; hc *http.Client }
 func New(base url.URL, rt http.RoundTripper) *Client // always wraps rt in the policy client (§7.1)
 func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]byte, error) // the only sender: c.hc, LimitReader, classify; body of a 200
 func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) // do on c.base + path + rawQuery
-func Printable(s string) string // replaces control and bidi runes with '?'; keeps '\n' and '\t' (§12)
+func Printable(s string) string // controls and bidi runes → '?'; other invisible format runes deleted; keeps '\n' and '\t' (§12)
+func IsUnprintable(r rune) bool  // the rune rule Printable and the load_url policy share
 func NewTransport() *http.Transport // clone of http.DefaultTransport with Proxy = nil; the Service builds one and shares it
 
 // health.go
@@ -200,7 +201,7 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResponse, err
 func (c *Client) Page(ctx context.Context, target url.URL) ([]byte, error) // target built by dash.Check: loopback literal host, the load_url's own port (§10.2)
 ```
 
-Every endpoint method follows the same shape: decode into an anonymous wire struct, run `Printable` on text
+Every endpoint method follows the same shape: decode into a wire struct (search decodes each entry straight into `SearchResult`), run `Printable` on text
 fields (names, descriptions, notices, messages), and return the public type. An error returned from an endpoint
 file is always a `*dashapi.Error` built by `classify` (§7.2), or the caller's `context.Canceled`.
 
@@ -235,7 +236,7 @@ func (r SearchResults) WithError(e *dashapi.Error) SearchResults // same for the
 
 ```go
 // service.go
-type Service struct { /* options, health cache, semaphore, latch */ }
+type Service struct { /* options, health cache, page cache, semaphore, latch */ }
 func New(opts Options) (*Service, error) // an error only for an invalid BaseURL
 
 // list_docsets.go · search.go · load_page.go · enable_fts.go — one operation per file:
@@ -250,6 +251,7 @@ type Options struct {
     BaseURL    string            // -api-url / DASH_API_URL; "" = discover. Loopback http, numeric port, empty path
     StatusFile string            // default ~/Library/Application Support/Dash/.dash_api_server/status.json
     AutoLaunch, AutoSetup bool
+    SetappApps []string          // where Setapp Dash may be; installed when os.Stat of any succeeds; nil = not installed
     OpTimeout  time.Duration     // per-operation deadline incl. discovery (default 30s)
     Runner     Runner            // ExecRunner on darwin, UnsupportedRunner elsewhere (chosen in cmd.WithService)
     Transport  http.RoundTripper // nil → DefaultTransport clone with Proxy=nil; dashapi.New always wraps it in the policy client
@@ -297,12 +299,12 @@ flowchart TD
     A2 -- fails --> L{latch tripped<br/>within 30s?}
     L -- yes --> FAIL[Unavailable, fast]
     L -- no --> S{AutoSetup?}
-    S -- yes --> R["defaults read com.kapeli.dashdoc / com.kapeli.dash-setapp DHAPIServerEnabled"]
-    R --> W{enabled in either?}
-    W -- no --> WR["defaults write … DHAPIServerEnabled YES<br/>(both bundles, as Python; WARN log)"]
-    W -- yes --> LA
-    WR --> LA
     S -- no --> LA{AutoLaunch?}
+    S -- yes --> R["defaults read … DHAPIServerEnabled<br/>com.kapeli.dashdoc, and com.kapeli.dash-setapp<br/>only if Setapp Dash is installed"]
+    R --> W{any bundle<br/>not enabled?}
+    W -- no --> LA
+    W -- yes --> WR["defaults write … DHAPIServerEnabled YES<br/>(each bundle not enabled, in order; WARN log)"]
+    WR --> LA
     LA -- yes --> O["open -g -j -b com.kapeli.dashdoc<br/>|| open -g -j -b com.kapeli.dash-setapp"]
     O -- "one exited 0" --> P["poll every 200ms, up to 15s: probe"]
     O -- "both failed" --> T
@@ -312,8 +314,14 @@ flowchart TD
 ```
 
 - **Probe on every operation:** read the status file, then `GET /health` with a 2 s timeout. The Python server does both on every call; we skip the health request when the same port passed it less than 60 s ago (§6.2).
+- **Auto-setup is opt-in (v7.4, v7.5).** dash-cli touches Dash's preferences only with `-auto-setup`, never by default: changing another app's settings needs the user's consent. The Python server always wrote them (§8.4).
+  - **Without `-auto-setup`** there is no `defaults` call at all, read or write, as in the Python server minus its write. An API that is off shows as a launch whose poll times out; that message (and the one for no launch) adds "If Dash's API is off, -auto-setup lets dash-cli turn it on." The standard `HintEnableDash` after it already says to enable Settings → Integration.
+  - **With `-auto-setup`**, the bundles are `com.kapeli.dashdoc`, plus `com.kapeli.dash-setapp` only when Setapp Dash is installed: `os.Stat` succeeds for one of `Options.SetappApps`. `cmd` sets `/Applications/Setapp/Dash.app` and `~/Applications/Setapp/Dash.app`, the folders Setapp installs apps into for admin and standard accounts. Each bundle is read, then each one whose read is not enabled is written, in the same order. The decision is per bundle because `open` may launch either edition: an enabled pref in one bundle must not hide an off pref in the other (T4.3 b2 showed a stale `YES` doing that). The end state matches Python's: every bundle setup uses has the pref on.
+  - **Differences from Python**, which writes both IDs unconditionally after a launch: (1) no `defaults` call without `-auto-setup`; (2) `com.kapeli.dash-setapp` only when Setapp Dash is installed, so a Mac without it gets no stray entry (the one T4.3 b left); (3) each pref is read first and written only when not enabled, so an enabled Dash gets no write and no WARN log; (4) prefs are written before `open`, not after (below).
+  - **Launch** keeps Python's fallback: `open -b com.kapeli.dashdoc`, then `com.kapeli.dash-setapp`. A failed `open` changes nothing.
+  - **Logs:** the poll logs one step when it starts and one with its result, not one per probe.
 - **Poll only if an `open` exited 0.** If Dash isn't installed, or `-no-auto-launch` is set, the call fails at once, even when this cycle wrote prefs. In that case the message says the API was enabled in Dash's preferences and Dash must be started or restarted.
-- Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. On a Mac without Dash this leaves one small preference entry per bundle ID; the latch keeps it from repeating.
+- Prefs are written **before** `open`, so a Dash launched by this cycle starts with the API on. With `-auto-setup` on a Mac without Dash this leaves one small `com.kapeli.dashdoc` preference entry; the latch keeps it from repeating.
 - `defaults read`: a non-zero exit means disabled. Output `YES`, `1` or `true` (case-insensitive, trimmed) means enabled. Confirmed in M0: Dash's own toggle stores a boolean (`1` on, `0` off), and a missing key exits 1.
 - **The write takes effect live (Q5).** After `defaults write com.kapeli.dashdoc DHAPIServerEnabled YES`, a running Dash with the API off answered `/health` within 1 s. The "restart Dash" wording stays in the message for older Dash versions.
 - **`status.json` outlives Dash.** It keeps the last port while Dash is down, so the health check, not the file, tells whether Dash is up. In M0 the API port stayed the same across a relaunch.
@@ -364,7 +372,7 @@ Adding a Dash endpoint means adding one file here, one fixture in `dashapitest/t
 
 | Trigger | Kind | Exit | Hint |
 |---|---|---|---|
-| blank query or identifier, `max_results` ∉ [1,1000], offset < 0, arguments that don't decode, invalid `format` param | InvalidInput | 2 | none; the message states the rule |
+| blank query or identifier, `max_results` ∉ [1,1000], offset < 0, arguments over 64 KiB or that don't decode, invalid `format` param | InvalidInput | 2 | none; the message states the rule |
 | `load_url` rejected by the policy | InvalidInput | 2 | "Use a load_url returned by a search (`search_documentation` / `dash-cli search`)." |
 | discovery failed, latch tripped, dial error on an API request (every op except `page`), `open` failed, opt-outs prevented setup | Unavailable | 3 | "Enable Dash → Settings → Integration (restart Dash if just enabled). Is Dash installed? Run with `-v` to see discovery steps." |
 | `UnsupportedRunner` (not macOS) | Unavailable | 3 | "Set -api-url / DASH_API_URL to a reachable Dash API." |
@@ -428,7 +436,7 @@ Tool names, params, the `required` set and defaults are unchanged from Python. *
 
 **Annotations:**
 - `DestructiveHint=false`, set explicitly.
-- \* `readOnlyHint = !AutoSetup || BaseURL != ""`, computed once in `cmd/mcp` and passed as `Config.ReadOnly`.
+- \* `readOnlyHint = !AutoSetup || BaseURL != ""` (true by default, since auto-setup is opt-in), computed once in `cmd/mcp` and passed as `Config.ReadOnly`.
 
 **Schemas:**
 - Input: `type`, `description`, `required` and `additionalProperties: true`. `default` only on `search_snippets`, `max_results` and `offset`. No `minimum`, `maximum`, `minLength` or `enum`; ranges are stated in the descriptions. `format` has no `enum` and no `default`.
@@ -444,7 +452,7 @@ func handle[In any, O interface{ WithError(*dashapi.Error) O }](cfg Config, call
 
 `handle` does the same steps for every tool:
 1. Treat missing or `null` arguments as `{}`.
-2. Decode the arguments with `encoding/json`, once for `format` and once into `In`. Unknown keys are ignored. A decode failure (wrong type, `50.5` for an int, non-object arguments) is `InvalidInput`.
+2. Reject arguments over 64 KiB before parsing, then decode them with `encoding/json/v2`, once for `format` and once into `In`. Keys match exactly (no case folding), a repeated key and invalid UTF-8 are rejected, and unknown keys are ignored (A-102: v1's case-insensitive, last-duplicate-wins decoding let `{"identifier":"a","IDENTIFIER":"b"}` act on `b`). A decode failure (oversized, wrong type, `50.5` for an int, non-object arguments, duplicate key) is `InvalidInput`.
 3. Resolve the format: the `format` param if set (`json`, `markdown` or `md`, case-insensitive; `""` means unset), else `cfg.DefaultFormat`. An invalid value is `InvalidInput`, rendered as JSON, with no Service call.
 4. Call the Service. Missing required params arrive as zero values and fail the Service's blank checks.
 5. Build the result explicitly:
@@ -480,6 +488,7 @@ For a failure in steps 2 or 3, `out` is the zero value of `O` with `WithError` a
 | List truncation | 25k tokens | 12.5k tokens per copy (§11) | ⚠️ may loosen after Q8 |
 | Control characters in Dash text | passed through | replaced with `?`, except `\n` and `\t` | ⚠️ security fix |
 | Install | `uvx --from git+… dash-mcp-server` | `dash-cli mcp` | config edit |
+| Dash API off in settings | writes `DHAPIServerEnabled YES` without asking | fails `Unavailable` with a hint; writes only with `-auto-setup` | ⚠️ opt-in (user's choice, v7.4) |
 
 ### 8.5 Response formats (shared by MCP and CLI)
 
@@ -523,12 +532,14 @@ Usage: dash-cli [flags] <command>
 
 Commands:
   docsets                                     list installed docsets
-  fts enable <identifier>                     enable full-text search for a docset
+  fts <identifier>                            enable full-text search for a docset
+  install [-y]                                add the MCP server and skill to local agents
   mcp                                         run the MCP server on stdio
   page <load_url> [-offset n]                 load a documentation page as Markdown content
   search <query> -d id[,id] [-d id] [-no-snippets] [-limit n]
                                               search docsets and snippets
   skill                                       print the agent skill (SKILL.md)
+  uninstall [-y]                              remove the MCP server and skill from local agents
 
 Environment:
   DASH_API_URL   Dash API base URL; skips discovery (loopback only)
@@ -537,7 +548,7 @@ Flags:
   -f, -format json|markdown   output format (default json)
   -timeout 30s                deadline for each operation
   -no-auto-launch             never launch Dash
-  -no-auto-setup              never write Dash preferences
+  -auto-setup                 let dash-cli turn on Dash's API in its preferences
   -api-url URL                Dash API base URL (env DASH_API_URL)
   -v                          debug logs to stderr
   -version                    print version and exit
@@ -565,7 +576,7 @@ Run "dash-cli help <command>" for command details.
   - `run()` creates the signal context and calls the action with the real streams
   - `exitCode(err) int` maps the action's error to the table below
   - `var version = "dev"` is set via `-ldflags "-X main.version=…"`
-- `src/internal/config/config.go`: `Config{Format, Timeout, NoAutoLaunch, NoAutoSetup, APIURL, Verbose, Version}` plus `RegisterFlags(fs)`, with env defaults via `envOr` (only `DASH_API_URL`). No validation here.
+- `src/internal/config/config.go`: `Config{Format, Timeout, NoAutoLaunch, AutoSetup, APIURL, Verbose, Version}` plus `RegisterFlags(fs)`, with env defaults via `envOr` (only `DASH_API_URL`). No validation here.
 
 **Output and exits:**
 - `cmd.Emit` writes the result in the chosen format to stdout, followed by one newline. Error results are written too.
@@ -605,7 +616,7 @@ Run "dash-cli help <command>" for command details.
    - `offset ≥ len` → empty content and `truncated=false`. A negative offset is rejected earlier by the Service; `Paginate` itself returns a plain error for it.
    - `maxBytes < 1` is a plain error too. The Service never passes one: `LoadPage` rejects a `load_url` whose envelope uses up the page budget (§11).
 
-   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call re-fetches and re-converts the page; the server keeps no paging state.
+   A chunk may end inside a code block. The reader is an agent that reads consecutive chunks, so that is acceptable; the function knows nothing about Markdown structure. Each page call still re-fetches the page, after discovery (the user's discovery-first decision); the fetched body is the freshness check. To spare an agent paging through a long page one full conversion per chunk, the Service keeps a single-entry cache of the converted Markdown (`dash/pagecache.go`), keyed by the checked URL plus the anchor and validated by a `maphash` digest and the length of the fetched body, so a changed page is converted again. The entry is set only when more chunks follow and cleared after the last chunk; a failed conversion caches nothing, and a failed fetch never serves the entry and clears it. At worst it holds one page's Markdown. There is no other paging state.
 
 ### 10.2 `load_url` policy (`dash/urlpolicy.go`, security-critical)
 
@@ -625,16 +636,16 @@ The decoded path:
 
 A trailing `/` is allowed.
 
-**Output of phase 1.** `Check` returns the target rebuilt from its checked parts: `url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded path>, RawQuery: u.RawQuery}`, without the fragment. It never copies `u.Host`.
+**Output of phase 1.** `Check` returns the target rebuilt from its checked parts: `url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded path>, RawQuery: escapeQuery(u.RawQuery)}`, without the fragment. It never copies `u.Host`.
 
 **Phase 2: send, after discovery.** Discovery still runs first (the user's choice; Python does not), so Dash is up, and launched if needed. `dashapi.Client.Page(ctx, target)` refuses a host other than the two IP literals, then sends the `GET` through the same `do` path as every API call (§5.1). Go re-escapes the path.
 
 **Failures.** A dial error on the page's port means Dash relaunched and the doc server moved. `classify` makes it `Failed` with the stale-URL hint (§7.2). Like any failed request it clears the health entry, and it never triggers the §6.2 re-run, which keys on `Unavailable`. Consequences:
 - Within 60 s of Dash quitting, `LoadPage` reports a stale `load_url` and does not relaunch Dash; the next search relaunches it through the re-run.
 - When Dash is down, `LoadPage` launches it (a side effect), but the new Dash has no doc server until a search, so an old `load_url` still ends with the stale hint.
-- When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: with `-no-auto-setup` it fails `Unavailable`, and with setup on it writes the API pref first.
+- When the API is off but Dash runs, the doc server still serves pages, yet `LoadPage` goes through discovery: by default it fails `Unavailable` after the poll, and with `-auto-setup` it writes the API pref first.
 
-**What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` rejects ASCII control characters in the query, but C1 and bidi controls written as UTF-8 pass, and the query is sent as is; Dash's own pages ignore unknown parameters. Every URL that ends up in an error message goes through `Printable`.
+**What this still allows (residual risk).** A `load_url` that passes phase 1 makes dash-cli send one `GET` for a `/Dash/…` path, with any query string, to any port on `127.0.0.1` or `::1`, and return the result: a 200 body as Markdown, any other status with the first 512 bytes of its body in the error. The outcome also tells an open port from a closed one. There is no identity check on that port: after a relaunch, the old doc port may belong to another process, whose response would be shown as documentation. Python allowed the same with any path on any `127.0.0.1` port, so this is stricter than Python but wider than v7.2, which only dialed the API port. On Dash 8.2 the API port answers 501 to `/Dash/` paths, and phase 1 keeps API endpoint paths out regardless. `url.Parse` rejects ASCII control characters in the query; since A-102 every other query byte outside RFC 3986's query characters (space, non-ASCII, `"<>\^`{|}`) is percent-encoded, so the request line stays clean, and a decoded path holding a control or invisible character is refused. Dash's own pages ignore unknown parameters. Every URL that ends up in an error message goes through `Printable`.
 
 **`FuzzCheck`:**
 - Seeds: every case above, plus `/Dash/../docsets/enable_fts`, `/Dash/%2e%2e/…`, `/Dash/..%2F…`, `/Dash/%252e%252e/…`, `/Dash/%c0%ae%c0%ae/…` and backslash variants.
@@ -656,7 +667,7 @@ A trailing `/` is allowed.
 
 - **Config:** global flags live in `config.Config` (glinet style). Each command copies them into its own FlagSet. There are no other globals, and `init()` does nothing but register commands.
 - **Logging:** slog text output to stderr, with fields `op`, `duration`, `status` and `discovery_step`. `-v` turns on debug level.
-- **Sanitizing:** `dashapi.Printable` runs on all Dash-provided text before it reaches JSON, Markdown or stderr. It replaces control characters (C0, DEL and C1, i.e. `unicode.IsControl`, except `\n` and `\t`) and bidi controls with `?`, and an invalid UTF-8 byte with U+FFFD, which blocks terminal-escape and bidi injection. glinet-cli's version also replaces newlines; ours keeps them because Dash text and page content can be multi-line. The Service runs the converted page Markdown through the same function.
+- **Sanitizing:** `dashapi.Printable` runs on all Dash-provided text before it reaches JSON, Markdown or stderr. It replaces control characters (C0, DEL and C1, i.e. `unicode.IsControl`, except `\n` and `\t`) and bidi controls with `?`, and an invalid UTF-8 byte with U+FFFD, which blocks terminal-escape and bidi injection. Since A-102 it also deletes the other invisible format runes (Unicode tag characters, zero-width space, BOM, word joiners, the variation-selector supplement, Hangul fillers; ZWJ and ZWNJ are kept), maps U+2028/U+2029 to a space and collapses runs of variation selectors and of joiners, so docset text can't hide instructions from the reader that an agent still reads. A search result's `load_url` carries `'` as `%27`. glinet-cli's version also replaces newlines; ours keeps them because Dash text and page content can be multi-line. The Service runs the converted page Markdown through the same function.
 - **Versioning:** `main.version` is set via ldflags and passed through `config.Config.Version` to `mcpserver`. SemVer.
 
 ## 13. Security summary
@@ -671,7 +682,7 @@ A trailing `/` is allowed.
 | Another process on a stale port | API port: health identity check, at most 60 s old; any failed request clears it (robustness only; any local process could fake it). Doc port: none; the `load_url`'s port is trusted, as in Python (§10.2) |
 | Memory exhaustion | `LimitReader(limit+1)`, pagination, fixed budget |
 | stdio stream corruption | forbidigo, IOTransport over `cmd.IO`, captured Runner output, `recover`, the `mcp.txtar` session |
-| Unexpected pref writes | at most once per latch window, WARN log, `-no-auto-setup`, honest annotations |
+| Unexpected pref writes | opt-in `-auto-setup`, at most once per latch window, WARN log, honest annotations |
 | Supply chain | small dependency set, pinned versions, `govulncheck`, release checksums |
 
 ## 14. Quality and delivery
@@ -758,8 +769,31 @@ Clients without a shell use MCP.
 
 **Source and install:**
 - The skill lives in `src/skills/dash-docs/SKILL.md`, embedded by `src/skills/embed.go`.
-- `dash-cli skill` prints it. That is the only distribution channel, so the skill always matches the binary.
-- Install with `mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`.
+- `dash-cli skill` prints it, and `dash-cli install` writes it. Both take the text from the binary, so a freshly written skill matches it. An installed copy goes stale after an upgrade: re-run `dash-cli install`.
+- Install by hand with `mkdir -p ~/.claude/skills/dash-docs && dash-cli skill > ~/.claude/skills/dash-docs/SKILL.md`.
+
+**`dash-cli install`** (Linear A-100; code in `src/internal/install`, command in `src/cmd/install`):
+- Looks for `claude` and `opencode` on `PATH`, and for Claude Desktop's settings folder. Any opencode older than v2, or of unknown version, gets the skill only: v1's MCP config shape differs and its `mcp add` is interactive.
+- Lists the agents it found, then asks `[Y/n or numbers]` (`-y` skips the question). It reads the answer in a goroutine, so Ctrl-C at the prompt installs nothing. During install, Ctrl-C stops before the next agent. Either way the exit code is 130.
+- MCP server `dash-api`, added through each agent's own CLI rather than by editing its config file. The exception is Claude Desktop, which has no CLI (see below):
+  - Claude Code: `claude mcp remove -s user dash-api` (its error is ignored), then `claude mcp add-json -s user dash-api '{"type":"stdio","command":<dash-cli>,"args":["mcp"]}'`.
+  - opencode v2: `opencode mcp add dash-api --global -- <dash-cli> mcp`, which replaces an existing entry and keeps JSONC comments.
+  - Each subprocess has `-timeout` as its deadline.
+- The registered `<dash-cli>` path is the `PATH` entry when it is the same file as `os.Executable()` (a stable Homebrew symlink), and otherwise `os.Executable()`. Temporary paths (`$TMPDIR`, `/tmp`, `go-build`) are refused.
+- The skill is written to `$CLAUDE_CONFIG_DIR|~/.claude/skills/dash-docs/SKILL.md` and `$XDG_CONFIG_HOME|~/.config/opencode/skills/dash-docs/SKILL.md`. opencode also reads `~/.claude/skills`.
+- Each agent's two steps run independently. If any step fails, the command exits 1.
+- **Claude Desktop** has no CLI. It is detected by its settings folder: `~/Library/Application Support/Claude` on macOS, `$XDG_CONFIG_HOME|~/.config/Claude` on Linux, and on no other OS (`Env.GOOS`). `Agent.Path` is its `claude_desktop_config.json`.
+  - It gets the MCP server only. The user chose this: Desktop chat loads skills only from the claude.ai account, so the skill step prints an upload hint (`Agent.NoSkill`).
+  - `install` and `uninstall` edit only `mcpServers.dash-api`, through hujson, so the app's own keys (`globalShortcut`, `preferences`, …) and their layout are kept.
+  - Strict checks before writing: the file must be valid JSON, an object, with at most one `mcpServers`, and that an object. A missing file is created with O_EXCL and mode 0600. Writes go through `replaceFile`, and the file is re-read first; if the app changed it meanwhile, the command fails.
+  - The app rewrites the file from memory, so the list tells the user to quit Claude Desktop first (`Agent.Note`).
+- **`dash-cli uninstall`** reverses `install`. It is registered from the same package, `src/cmd/install`, so both commands share the prompt and the loop that runs over the agents. It never needs the dash-cli path.
+  - Only entries dash-cli added are removed (audit A-102): the command's base name is `dash-cli` and its first argument is `mcp` (only the first, since users may add flags such as `-format markdown`). Any other `dash-api` entry stays byte-for-byte, and its file is reported in `UninstallResult.MCPForeign`; that alone is not a failure. For Claude Code, a foreign entry in `.claude.json` means `claude mcp remove` is not run. A file with more than 10 `dash-api` entries is left for the user to fix by hand.
+  - `install` and `uninstall` refuse to run as root on behalf of a user (exit 2): when `SUDO_UID` is set, or when the home directory is not owned by root. Root in its own home (a container) may run them.
+  - Claude Code: `claude mcp remove -s user dash-api`. It is skipped when `.claude.json` (only read, never written) parses and has no `dash-api` entry. `claude mcp get`/`list` are not used, because they health-check the servers, which would start `dash-cli mcp`.
+  - opencode has no `mcp remove`. dash-cli removes `/mcp/servers/dash-api` from both `opencode.json` and `opencode.jsonc` itself, using `github.com/tailscale/hujson` so comments are kept. It writes through a temp file and a rename onto the symlink-resolved target, keeping the file's mode. Each file is handled on its own, so the result can be a partial success.
+  - Skill: removes `SKILL.md`, then its directory only if that is a real, empty directory.
+- Tests never run the real agent CLIs: every side effect goes through `install.Env`, and test `TestMain`s and `setupScript` limit `PATH`, `HOME` and the config directories to temporary locations.
 
 **Content:**
 - Frontmatter `name: dash-docs`, with a description that says when to use it.
@@ -770,7 +804,8 @@ Clients without a shell use MCP.
   - exit codes 3, 4 and 5;
   - "only use returned `load_url`s".
 - Every example passes `-f`.
-- Recommended permission: `Bash(dash-cli:*)`.
+- Every example puts the command right after `dash-cli`, so prefix rules match it, and a `load_url` is safe to single-quote: dash-cli encodes `'` as `%27`.
+- Recommended permissions: `Bash(dash-cli docsets:*)`, `Bash(dash-cli search:*)`, `Bash(dash-cli page:*)`. Not `Bash(dash-cli:*)`: docs content is third-party, so a prompt-injected agent could then run `install -y`, `uninstall -y` or `fts` without approval (audit A-102). Residual: flags may follow the command, so these prefix rules cannot stop a trailing `-auto-setup`; the skill tells the agent never to pass it unasked.
 
 **Drift guard** (parse-only, in `src/main_test.go`, where every command is registered):
 - The ` ```sh ` blocks hold only plain `dash-cli …` lines.
@@ -865,3 +900,15 @@ The order is strict: M0 → M1 → M2 → M3 → M4. If a spike result or a revi
 - **Smaller findings:** the health identity is `status == "ok"` (§6.1); Dash picks up the prefs write live (Q5); `status.json` outlives Dash; Dash returns one result more than `max_results`, so the client clips (§7.1, §8.4); `enable_fts` on an unsupported docset is a 400 with its own hint (Q10, §7.2); Dash resolves no dot segments (Q9); the SDK facts hold (Q4).
 - **Test fake:** serves API and pages on one port (§14.2).
 - **`check` review of v7.3 (NEEDS WORK, all applied):** the §6.2 re-run now keys on `Kind == Unavailable`, and a page dial error is `Failed`, so it can't trigger it; page failures clear the health entry like any other. `Client.do` is the one sender, so pages keep the body limit and `classify`. `Check` normalizes `localhost`, never copies `u.Host`, and range-checks the port. §10.2 and §13 state the residual risk in full (query string, response returned, port probing, no identity on the doc port). 404 rows match on body text; a page 501 gets the policy hint. Q9 re-probed against a real page. The user kept discovery before page fetches after seeing that Python skips it; §8.4 and §10.2 record the consequences.
+
+### v7.5 → v7.6 (M4: page conversion cache)
+- **Reading a page in chunks converted it once per chunk.** `LoadPage` re-parsed and re-converted the whole page on every call and kept only the requested chunk: 5 chunks of the benchmark page cost about 80 ms, 100 MB and 1.9M allocations.
+- **A single-entry cache of the converted Markdown (§10.1).** The key is the checked URL plus the anchor, so two sections of one page don't share an entry; a `maphash` digest and the length of the fetched body validate it. It is set only when more chunks follow and cleared after the last one, so it holds at most one page's Markdown and nothing once a read is done. The same 5 chunks now cost about 17 ms, 21 MB and 0.37M allocations.
+- **Every call still runs discovery and fetches the page** (the user's discovery-first decision). The cache saves the conversion, never the request: a page that changed is converted again, and a page that is gone fails with the stale-URL hint instead of being served from the cache.
+
+### v7.6 → v7.7 (A-102 security audit)
+The full report, with every finding, its severity and status, is docs/security/2026-12-01-security-audit.md. Design changes:
+- **Page conversion is bounded (§10.1).** `page.ToMarkdown` detaches the section root and runs an O(n) pass before converting, and again on the DOM the converter's pre-render passes produce, that over-estimates html-to-markdown's bracket scan (quadratic in unmatched `[`) and the table plugin's work (cells, span inserts) and returns `ErrTooComplex` above fixed caps. It also models the per-line prefixes of nested quotes, lists and emphasis and caps element depth at 256. Spans above 1000 are clamped, table elements in svg/math are refused, `<template>` is dropped and table cells use minimal padding. `LoadPage` reports Failed "The page is too complex to convert to Markdown."; a second SIGINT/SIGTERM ends the process.
+- **Sanitizing (§12)** deletes invisible format runes; the load_url policy (§10.2) refuses them in the path and percent-encodes the query; the echoed load_url and identifier go through `Printable`.
+- **MCP arguments (§8.3)** are decoded with encoding/json/v2 (exact keys, duplicates refused) after a 64 KiB cap; the server instructions say tool output is third-party data.
+- **Install (§14.5):** uninstall removes only entries dash-cli added; install and uninstall refuse to run under sudo; the skill recommends read-only Bash rules.

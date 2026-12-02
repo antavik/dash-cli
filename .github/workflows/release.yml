@@ -1,0 +1,286 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Only when shipped binaries can change; SKILL.md is embedded, so it counts.
+    paths:
+      - '**.go'
+      - '!**_test.go'
+      - 'src/skills/**'
+      - 'go.mod'
+      - 'go.sum'
+
+# Read-only by default, so "make check" (third-party linters, scanners and
+# dependency tests) never holds a write token. Only tag and release can write.
+permissions:
+  contents: read
+
+# Serialize releases. A new run cancels an older pending one in the group, but
+# a run already in progress is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # No Go cache in this workflow: the checks job runs third-party code, and
+      # a cache it writes must never reach the release build (cache poisoning).
+      # check-latest picks the newest patch of go.mod's Go version.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+          check-latest: true
+
+      - name: Lint, test and security checks
+        run: make check
+
+  tag:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag_name: ${{ steps.tag.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Tag HEAD with the release version
+        id: tag
+        run: |
+          set -euo pipefail
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+          # Rerun-idempotent: reuse a strict-semver v* tag already on HEAD.
+          # List all tags at HEAD so a stray non-semver one can't hide it.
+          existing=$(git tag --points-at HEAD | { grep -E "$semver" || true; } | sort -V | tail -1)
+          if [ -n "$existing" ]; then
+            echo "reusing existing tag $existing"
+            echo "tag_name=$existing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Bump from the latest strict-semver tag (v0.1.0 if none): a `feat:`
+          # commit since then bumps minor and resets patch, anything else bumps
+          # patch. `|| true` keeps set -e from failing when no tag matches.
+          latest=$(git tag -l | { grep -E "$semver" || true; } | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            next="v0.1.0"
+          elif git log --format=%s "$latest..HEAD" | grep -Eq '^feat(\([^)]*\))?!?:'; then
+            next="v$(printf '%s\n' "${latest#v}" | awk -F. '{ $2++; $3 = 0; print $1 "." $2 "." $3 }')"
+          else
+            next="v$(printf '%s\n' "${latest#v}" | awk -F. '{ $3++; print $1 "." $2 "." $3 }')"
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$next" -m "Release $next"
+          git push origin "$next"
+          echo "tag_name=$next" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # id-token mints the Sigstore signing identity; attestations stores it.
+      id-token: write
+      attestations: write
+    steps:
+      # gh publishes with GH_TOKEN, so the checkout keeps no token. Build
+      # github.sha, the commit the tag job tagged, not the tag name, so a moved
+      # tag can't swap the source; --verify-tag below still requires the tag.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # No cache and the latest patch release, as in the checks job.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+          check-latest: true
+
+      - name: Preflight required tools
+        run: |
+          set -euo pipefail
+          for tool in gh tar sha256sum; do
+            command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }
+          done
+
+      # Rerun-idempotent and append-only: if the release exists, skip build,
+      # attestation and upload, so a rerun can't swap archives users and the
+      # Homebrew formula already trust, nor attest unpublished ones.
+      - name: Check for an existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          # Only "release not found" means absent; any other failure stops the
+          # job rather than building for a release that may already exist.
+          if out=$(gh release view "$TAG" 2>&1); then
+            echo "release $TAG already exists; published assets are not replaced"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "$out" | grep -q 'release not found'; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            printf 'gh release view %s failed: %s\n' "$TAG" "$out" >&2
+            exit 1
+          fi
+
+      - name: Build release archives for all platforms
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: make dist VERSION="${TAG#v}"
+
+      # Signed SLSA provenance for each archive in checksums.txt. Verify with:
+      # gh attestation verify <archive> --repo antavik/dash-cli. This needs a
+      # public repo (or GitHub Enterprise Cloud) and fails on a private one.
+      - name: Attest build provenance
+        if: steps.existing.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Publish GitHub release
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: gh release create "$TAG" --verify-tag --generate-notes dist/*
+
+  brew:
+    needs: [tag, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Homebrew tap token
+        id: guard
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN secret is not set; skipping the Homebrew tap update"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the tap repository
+        if: steps.guard.outputs.ok == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: antavik/homebrew-apps
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Download release archives
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo antavik/dash-cli --dir assets \
+            --pattern "dash-cli_*_darwin_amd64.tar.gz" \
+            --pattern "dash-cli_*_darwin_arm64.tar.gz" \
+            --pattern "dash-cli_*_linux_amd64.tar.gz" \
+            --pattern "dash-cli_*_linux_arm64.tar.gz"
+
+      - name: Generate the formula
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          archive="dash-cli_${version}"
+          # Hash the downloaded archives rather than trust checksums.txt, and
+          # accept only 64 lowercase hex digits so nothing else reaches the Ruby.
+          sha() {
+            local s
+            s=$(sha256sum "assets/$1" | cut -d' ' -f1)
+            printf '%s\n' "$s" | grep -Eqx '[0-9a-f]{64}' || { echo "bad sha256 for $1: '$s'" >&2; exit 1; }
+            printf '%s\n' "$s"
+          }
+          url() { printf 'https://github.com/antavik/dash-cli/releases/download/%s/%s\n' "$TAG" "$1"; }
+          # Resolve values first: a failed assignment aborts under set -e, but a
+          # failed substitution in the heredoc would silently leave a hole.
+          darwin_arm64_sha=$(sha "${archive}_darwin_arm64.tar.gz")
+          darwin_amd64_sha=$(sha "${archive}_darwin_amd64.tar.gz")
+          linux_arm64_sha=$(sha "${archive}_linux_arm64.tar.gz")
+          linux_amd64_sha=$(sha "${archive}_linux_amd64.tar.gz")
+          darwin_arm64_url=$(url "${archive}_darwin_arm64.tar.gz")
+          darwin_amd64_url=$(url "${archive}_darwin_amd64.tar.gz")
+          linux_arm64_url=$(url "${archive}_linux_arm64.tar.gz")
+          linux_amd64_url=$(url "${archive}_linux_amd64.tar.gz")
+          mkdir -p tap/Formula
+          cat > tap/Formula/dash-cli.rb <<EOF
+          # Generated by the dash-cli release workflow — do not edit by hand.
+          class DashCli < Formula
+            desc "Search Dash documentation from the shell or as an MCP server"
+            homepage "https://github.com/antavik/dash-cli"
+            version "${version}"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "${darwin_arm64_url}"
+                sha256 "${darwin_arm64_sha}"
+              end
+              on_intel do
+                url "${darwin_amd64_url}"
+                sha256 "${darwin_amd64_sha}"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "${linux_arm64_url}"
+                sha256 "${linux_arm64_sha}"
+              end
+              on_intel do
+                url "${linux_amd64_url}"
+                sha256 "${linux_amd64_sha}"
+              end
+            end
+
+            def install
+              bin.install "dash-cli"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/dash-cli --version")
+            end
+          end
+          EOF
+
+      - name: Push the formula to the tap
+        if: steps.guard.outputs.ok == 'true'
+        env:
+          TAG: ${{ needs.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Rerun-idempotent: skip when the formula already matches this release.
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "formula unchanged; nothing to push"
+            exit 0
+          fi
+          git add Formula/dash-cli.rb
+          git commit -m "dash-cli ${TAG#v}"
+          git push origin HEAD:main

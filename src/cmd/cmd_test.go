@@ -13,13 +13,11 @@ import (
 	"github.com/antavik/dash-cli/src/internal/config"
 )
 
-// The registry is a package variable shared by every test in the package,
-// so each test registers commands under names no other test uses.
+// The registry is shared package state, so each test uses its own names.
 
 func noopParse(*flag.FlagSet, []string) (Action, error) { return nil, nil }
 
-// registerOnce registers c unless a command of that name is already there, so
-// setup registrations survive go test -count=2 in one test binary.
+// registerOnce lets setup registrations survive go test -count=2.
 func registerOnce(c Command) {
 	if _, ok := Lookup(c.Name); !ok {
 		Register(c)

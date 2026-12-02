@@ -10,8 +10,7 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
 
-// allDocsets returns the docsets the client decodes from the fixture,
-// through withDash, as the reference for ListDocsets.
+// allDocsets returns the fixture's docsets via withDash, for comparison.
 func allDocsets(t *testing.T, s *Service) []dashapi.Docset {
 	t.Helper()
 	all, err := listDocsets(t.Context(), s)
@@ -50,11 +49,10 @@ func TestListDocsetsReturnsAll(t *testing.T) {
 	})
 }
 
-// TestListDocsetsBudget checks that the list gets the per-copy budget minus
-// the envelope (the estimate of the empty result), and that a truncated
-// list keeps its order, reports Truncated and the full Total, and is never
-// nil. The budgets fall between item boundaries, so an envelope a few
-// tokens off still gives the same result.
+// TestListDocsetsBudget checks that the list budget is the per-copy budget
+// minus the envelope (the empty result's estimate), and that a truncated list
+// keeps its order, reports Truncated and the full Total, and is never nil.
+// Budgets fall between item boundaries to tolerate a slightly-off envelope.
 func TestListDocsetsBudget(t *testing.T) {
 	env := estimate(DocsetResults{Docsets: []dashapi.Docset{}})
 	tests := []struct {
@@ -126,8 +124,6 @@ func TestListDocsetsBudget(t *testing.T) {
 	}
 }
 
-// TestListDocsetsDiscovery checks that ListDocsets goes through discovery
-// (withDash), not only the override.
 func TestListDocsetsDiscovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
