@@ -1,8 +1,7 @@
 version: "2"
 
 run:
-  # Type-check and lint src/integration_test.go too. No other step compiles
-  # it, and its tests only run on request against the user's Dash.
+  # Lint src/integration_test.go too; nothing else compiles it.
   build-tags:
     - integration
 
@@ -17,8 +16,8 @@ linters:
     - nolintlint
   settings:
     forbidigo:
-      # stdout carries only results (CLI) or JSON-RPC (mcp). Everything writes
-      # through the cmd.IO writers so a stray print can't corrupt either.
+      # stdout carries only results (CLI) or JSON-RPC (mcp); writing through
+      # cmd.IO keeps a stray print from corrupting either.
       forbid:
         - pattern: ^fmt\.Print.*$
           msg: write to the cmd.IO writers instead

@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// A handler value that is not a fixture, Block or the big page must be an
-// error, so newFake fails the test at construction instead of serving a 404
-// that a test expecting page_404 or enable_fts_404 would accept.
+// A bad handler value must fail newFake rather than serve a 404 that a test
+// expecting page_404 or enable_fts_404 would accept.
 func TestResolve(t *testing.T) {
 	entries, err := fs.ReadDir(testdata, "testdata")
 	if err != nil {

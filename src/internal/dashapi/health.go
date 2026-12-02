@@ -18,9 +18,8 @@ const healthTimeout = 2 * time.Second
 // errHealthNotOK is the decode error for a 200 that is not {"status":"ok"}.
 var errHealthNotOK = errors.New(`"status" is not "ok"`)
 
-// Health checks that base is a Dash API: a 200 whose body is a JSON object
-// with "status": "ok". Extra keys are allowed, so a Dash update that adds a
-// field does not break discovery.
+// Health checks that base is a Dash API: a 200 with a JSON object whose
+// "status" is "ok". Extra keys are allowed so a Dash update can't break discovery.
 func (c *Client) Health(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()

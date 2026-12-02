@@ -20,32 +20,26 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// The tests register a test-only tool through handle, with a small In struct
-// and dash.FTSResult as the Out type, so no Service is needed. FTSResult is
-// one of the four Out types, so render.Markdown renders it as Markdown rather
-// than falling back to JSON.
+// These tests register a test-only tool through handle with dash.FTSResult as
+// the Out type, a real Out type, so render.Markdown does not fall back to JSON.
 
-// probeIn is the In struct of the test tool.
 type probeIn struct {
 	Name  string `json:"name"`
 	Count *int   `json:"count"`
 }
 
-// panicName makes the probe's call function panic with panicValue.
+// panicName makes the probe panic with panicValue.
 const (
 	panicName  = "panic"
 	panicValue = "kaboom: internal detail"
 )
 
-// errFailed is the expected failure the probe returns when its fail flag is
-// set, shaped as the Service returns it.
+// errFailed is the probe's failure with fail set, shaped as the Service's.
 var errFailed = &dashapi.Error{Kind: dashapi.Unavailable, Msg: "Dash is not running.", Hint: dashapi.HintEnableDash}
 
-// probe is the call function of the test tool. It records every In it gets.
-// On success it returns {Result: true, Identifier: Name}; with fail set it
-// returns {Identifier: Name}.WithError(errFailed) and errFailed, the
-// Service's error contract; with wrap also set the error is wrapped as
-// "ctx: %w". With err set it returns a zero Out and err.
+// probe records every In. With fail set it returns errFailed per the
+// Service's error contract, wrap also wraps it as "ctx: %w", and err makes it
+// return a zero Out and err.
 type probe struct {
 	fail bool
 	wrap bool
@@ -81,7 +75,6 @@ func (p *probe) recorded() []probeIn {
 	return slices.Clone(p.calls)
 }
 
-// want returns the Out and error the probe returns for name.
 func (p *probe) want(name string) (dash.FTSResult, error) {
 	if p.fail {
 		return dash.FTSResult{Identifier: name}.WithError(errFailed), errFailed
@@ -89,7 +82,6 @@ func (p *probe) want(name string) (dash.FTSResult, error) {
 	return dash.FTSResult{Result: true, Identifier: name}, nil
 }
 
-// syncBuffer is a bytes.Buffer safe for the logger's concurrent writes.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -107,8 +99,8 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// callDirect runs the handler handle builds with raw as the wire arguments
-// (nil means absent).
+// callDirect runs the handler with raw as the wire arguments (nil means
+// absent).
 func callDirect(t *testing.T, cfg Config, p *probe, raw json.RawMessage) (*mcp.CallToolResult, error) {
 	t.Helper()
 	h := handle(cfg, p.call)
@@ -116,8 +108,6 @@ func callDirect(t *testing.T, cfg Config, p *probe, raw json.RawMessage) (*mcp.C
 	return h(context.Background(), req)
 }
 
-// connectProbe serves the probe tool, built with handle, on an in-memory
-// transport and returns a connected client session.
 func connectProbe(t *testing.T, cfg Config, p *probe) *mcp.ClientSession {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "probe-server", Version: "0"}, nil)
@@ -148,7 +138,6 @@ func callClient(t *testing.T, cs *mcp.ClientSession, args map[string]any) *mcp.C
 	return res
 }
 
-// textOf returns the one text block of res.
 func textOf(t *testing.T, res *mcp.CallToolResult) string {
 	t.Helper()
 	if len(res.Content) != 1 {
@@ -161,7 +150,6 @@ func textOf(t *testing.T, res *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-// structuredJSON returns res.StructuredContent re-encoded as JSON.
 func structuredJSON(t *testing.T, res *mcp.CallToolResult) []byte {
 	t.Helper()
 	if res.StructuredContent == nil {
@@ -174,7 +162,6 @@ func structuredJSON(t *testing.T, res *mcp.CallToolResult) []byte {
 	return b
 }
 
-// jsonValue decodes b into a generic value for comparison.
 func jsonValue(t *testing.T, b []byte) any {
 	t.Helper()
 	var v any
@@ -184,8 +171,6 @@ func jsonValue(t *testing.T, b []byte) any {
 	return v
 }
 
-// checkStructuredEquals checks that structuredContent decodes to the same
-// value as render.JSON(want).
 func checkStructuredEquals(t *testing.T, res *mcp.CallToolResult, want dash.FTSResult) {
 	t.Helper()
 	got := jsonValue(t, structuredJSON(t, res))
@@ -194,10 +179,9 @@ func checkStructuredEquals(t *testing.T, res *mcp.CallToolResult, want dash.FTSR
 	}
 }
 
-// checkFullShapeError checks a handle-made failure: IsError, structuredContent
-// with exactly the FTSResult keys, zero-value fields and a non-empty error,
-// and a text block equal to render.JSON of that value. It returns the error
-// text.
+// checkFullShapeError checks a handle-made failure: exactly the FTSResult
+// keys, zero-value fields, a non-empty error and a JSON text block. It returns
+// the error text.
 func checkFullShapeError(t *testing.T, res *mcp.CallToolResult) string {
 	t.Helper()
 	if !res.IsError {
@@ -416,10 +400,9 @@ func TestHandleCanceledIsGoError(t *testing.T) {
 	}
 }
 
-// TestHandleNonServiceErrors covers call errors that are not a bare
-// *dashapi.Error: a plain error is shaped as Failed "internal error: ..."
-// and applied to the Out; a wrapped *dashapi.Error is unwrapped for the
-// Markdown block and the Out is left as the call returned it.
+// TestHandleNonServiceErrors: a plain error becomes Failed "internal error:
+// ..." on the Out; a wrapped *dashapi.Error is unwrapped for Markdown and the
+// Out is left as returned.
 func TestHandleNonServiceErrors(t *testing.T) {
 	internal := &dashapi.Error{Kind: dashapi.Failed, Msg: "internal error: boom"}
 	tests := []struct {
@@ -498,7 +481,7 @@ func TestHandlePanic(t *testing.T) {
 		}
 	}
 
-	// The session survives: the next call on it works.
+	// The session survives the panic.
 	res = callClient(t, cs, map[string]any{"name": "after"})
 	if res.IsError {
 		t.Fatalf("call after the panic: IsError = true, text %q", textOf(t, res))
@@ -506,9 +489,8 @@ func TestHandlePanic(t *testing.T) {
 	checkStructuredEquals(t, res, dash.FTSResult{Result: true, Identifier: "after"})
 }
 
-// TestHandleNilLoggerDiscards checks that with a nil Config.Logger a panic
-// is still recovered and nothing is written to the default logger. It swaps
-// slog.Default, so it must not run in parallel.
+// TestHandleNilLoggerDiscards swaps slog.Default, so it must not run in
+// parallel.
 func TestHandleNilLoggerDiscards(t *testing.T) {
 	var defaultLogs syncBuffer
 	prevDefault := slog.Default()
@@ -526,15 +508,14 @@ func TestHandleNilLoggerDiscards(t *testing.T) {
 		t.Errorf("nil Config.Logger wrote to slog.Default:\n%s", got)
 	}
 
-	// A plain call with a nil logger works too.
 	res, err = callDirect(t, Config{}, p, json.RawMessage(`{"name":"go"}`))
 	if err != nil || res == nil || res.IsError {
 		t.Fatalf("call with nil logger: err %v, result %+v", err, res)
 	}
 }
 
-// A decode failure after the format resolved renders in that format: here
-// a type error under a markdown default gives Markdown, not JSON.
+// A decode failure after the format resolved renders in that format, not
+// JSON.
 func TestHandleDecodeErrorUsesFormat(t *testing.T) {
 	for _, tt := range []struct {
 		name string

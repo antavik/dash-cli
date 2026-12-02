@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Config holds the global flags. RegisterFlags only stores the values;
-// checking them is the caller's job.
 type Config struct {
 	Format       string
 	Timeout      time.Duration
@@ -19,8 +17,6 @@ type Config struct {
 	Version      string // set by main, not a flag
 }
 
-// RegisterFlags defines the global flags on fs. The API URL defaults to
-// DASH_API_URL when that variable is set.
 func (cfg *Config) RegisterFlags(fs *flag.FlagSet) {
 	fs.StringVar(&cfg.Format, "format", "json", "output format: json or markdown")
 	fs.StringVar(&cfg.Format, "f", "json", "shorthand for -format")

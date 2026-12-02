@@ -10,8 +10,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      # Nothing in this job pushes, so no token is left in .git for the
-      # linters and tests (third-party code) to read.
+      # Nothing here pushes, so leave no token in .git for third-party linters
+      # and tests to read.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false

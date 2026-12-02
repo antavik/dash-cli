@@ -5,11 +5,9 @@
 //	DASH_IT_QUERY=<symbol> DASH_IT_DOCSET=<identifier> go test -tags integration ./src -run Integration -count=1 -v
 //
 // -count=1 matters: the test cache does not know whether Dash is running.
-// It never launches Dash or writes its preferences: the Service has
-// AutoLaunch and AutoSetup off, and every dash-cli it starts gets
-// -no-auto-launch and no -auto-setup. When Dash is not reachable every test
-// skips. The query and docset come from the environment, so nothing about
-// the user's docsets is committed.
+// The suite never launches Dash or changes its preferences, and skips when
+// Dash is unreachable. The query and docset come from the environment, so
+// nothing about the user's docsets is committed.
 package main
 
 import (
@@ -30,17 +28,15 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// itMaxPages caps the paging loop, so a NextOffset that never ends fails the
-// test instead of hanging it.
+// itMaxPages caps paging, so an endless NextOffset fails instead of hanging.
 const itMaxPages = 200
 
 // itSafeFlags go before the command of every dash-cli the suite starts.
 var itSafeFlags = []string{"-no-auto-launch"}
 
-// itService returns a Service on the running Dash that never launches it
-// or changes its settings, and the installed docsets. It skips the test when
-// Dash is not running or its API is off: with AutoLaunch off, a missing or
-// stale status.json makes ListDocsets fail as Unavailable.
+// itService returns a Service that never launches Dash or changes its
+// settings, and the installed docsets. It skips when Dash or its API is off:
+// with AutoLaunch off, a missing or stale status.json yields Unavailable.
 func itService(t *testing.T) (*dash.Service, []dashapi.Docset) {
 	t.Helper()
 	statusFile, err := cmd.DefaultStatusFile()
@@ -61,8 +57,8 @@ func itService(t *testing.T) (*dash.Service, []dashapi.Docset) {
 	return svc, out.Docsets
 }
 
-// itCommand returns a dash-cli command with itSafeFlags before args. It runs
-// without DASH_API_URL, so it finds Dash through discovery as itService does.
+// itCommand returns a dash-cli command with itSafeFlags before args and no
+// DASH_API_URL, so it finds Dash through discovery like itService.
 func itCommand(t *testing.T, bin string, args ...string) *exec.Cmd {
 	t.Helper()
 	c := exec.CommandContext(t.Context(), bin, append(slices.Clone(itSafeFlags), args...)...) //nolint:gosec // bin is the test binary testscript.Main put on PATH as dash-cli.
@@ -70,8 +66,7 @@ func itCommand(t *testing.T, bin string, args ...string) *exec.Cmd {
 	return c
 }
 
-// itQuery returns DASH_IT_QUERY and DASH_IT_DOCSET, or skips the test when
-// either is unset.
+// itQuery returns DASH_IT_QUERY and DASH_IT_DOCSET, skipping if either is unset.
 func itQuery(t *testing.T) (query, docset string) {
 	t.Helper()
 	query, docset = os.Getenv("DASH_IT_QUERY"), os.Getenv("DASH_IT_DOCSET")
@@ -81,8 +76,7 @@ func itQuery(t *testing.T) (query, docset string) {
 	return query, docset
 }
 
-// itSearch runs the search for query in docset and fails unless it returns
-// results.
+// itSearch searches docset for query and fails if nothing is found.
 func itSearch(t *testing.T, svc *dash.Service, query, docset string) dash.SearchResults {
 	t.Helper()
 	out, err := svc.Search(t.Context(), dash.SearchInput{Query: query, DocsetIdentifiers: docset})
@@ -165,9 +159,9 @@ func TestIntegrationLoadPage(t *testing.T) {
 	})
 }
 
-// itLongPage returns the first result's load_url, without its #fragment, that
-// loads as more than one chunk, so the paging test pages a whole page rather
-// than one section. It skips the test when every page fits in one chunk.
+// itLongPage returns the first result load_url, minus its #fragment, that spans
+// more than one chunk, so paging covers a whole page rather than one section.
+// It skips when every page fits in one chunk.
 func itLongPage(t *testing.T, svc *dash.Service, results []dashapi.SearchResult) string {
 	t.Helper()
 	seen := map[string]bool{}
@@ -214,8 +208,7 @@ func TestIntegrationEnableFTS(t *testing.T) {
 func TestIntegrationMCPMatchesCLI(t *testing.T) {
 	itService(t)
 	query, docset := itQuery(t)
-	// testscript.Main put the test binary on PATH as dash-cli; run as
-	// dash-cli, it is the CLI's main.
+	// testscript.Main put this test binary on PATH as dash-cli, running main.
 	bin, err := exec.LookPath("dash-cli")
 	if err != nil {
 		t.Fatalf("dash-cli not on PATH: %v", err)

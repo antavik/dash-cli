@@ -120,8 +120,7 @@ func TestPaginate(t *testing.T) {
 	}
 }
 
-// TestPaginateInvalidArgs pins that a negative offset and a budget below one
-// byte are errors, not silently empty or one-rune pages.
+// TestPaginateInvalidArgs checks these are errors, not empty or one-rune pages.
 func TestPaginateInvalidArgs(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -148,9 +147,8 @@ func TestPaginateInvalidArgs(t *testing.T) {
 	}
 }
 
-// TestPaginateRoundTrip pages each sample from 0 until next == nil and checks
-// that the chunks join back to the source exactly. Every budget is at least
-// utf8.UTFMax, so no rune is wider than maxBytes and len(chunk) <= maxBytes holds.
+// TestPaginateRoundTrip checks that the chunks of each sample join back to it
+// exactly. Every budget is at least utf8.UTFMax, so len(chunk) <= maxBytes.
 func TestPaginateRoundTrip(t *testing.T) {
 	samples := map[string]string{
 		"markdown": roundTripMarkdown(),

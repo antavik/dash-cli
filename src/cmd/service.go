@@ -14,14 +14,10 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// WithService wraps fn in an action that checks the global flags, builds the
-// Service from them and calls fn with it and the output format. A bad flag,
-// including an -api-url that dash.New rejects, is a usage error: fn is not
-// called and nothing is written.
-//
-// Unlike glinet-cli's WithClient, it puts no deadline on ctx: -timeout bounds
-// each operation through Options.OpTimeout, because dash-cli mcp runs for
-// hours on one context.
+// WithService wraps fn in an action that builds the Service from the global
+// flags. A bad flag, including an -api-url dash.New rejects, is a usage error
+// and fn is not called. ctx gets no deadline: -timeout bounds each operation
+// via Options.OpTimeout, because dash-cli mcp runs for hours on one context.
 func WithService(fn func(ctx context.Context, svc *dash.Service, f render.Format, stdio IO) error) Action {
 	return func(ctx context.Context, cfg config.Config, stdio IO) error {
 		opts, f, err := newOptions(cfg, stdio, runtime.GOOS)
@@ -36,10 +32,9 @@ func WithService(fn func(ctx context.Context, svc *dash.Service, f render.Format
 	}
 }
 
-// newOptions turns the flags into Service options and the output format.
-// goos is runtime.GOOS in production. A bad -timeout or -format, or an
-// unknown home directory without -api-url, is an error wrapping ErrUsage; the
-// API URL is checked later, by dash.New.
+// newOptions turns the flags into Service options and the output format. A
+// bad -timeout or -format, or an unknown home without -api-url, wraps
+// ErrUsage; dash.New checks the API URL.
 func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.Format, error) {
 	if cfg.Timeout <= 0 {
 		return dash.Options{}, 0, fmt.Errorf("%w: -timeout must be positive, got %v", ErrUsage, cfg.Timeout)
@@ -49,9 +44,8 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 		return dash.Options{}, 0, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 	statusFile, err := DefaultStatusFile()
-	// Only discovery reads the status file, so an unknown home directory
-	// matters only without an API URL. Failing here beats launching Dash and
-	// then polling a status file that cannot be found.
+	// Only discovery reads the status file, so this matters only without an
+	// API URL. Failing now beats launching Dash and polling a missing file.
 	if err != nil && cfg.APIURL == "" {
 		return dash.Options{}, 0, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
@@ -72,9 +66,8 @@ func newOptions(cfg config.Config, stdio IO, goos string) (dash.Options, render.
 }
 
 // setappApps returns where Setapp installs Dash: /Applications/Setapp for
-// admin accounts, ~/Applications/Setapp for standard ones (Setapp's docs).
-// With -auto-setup, discovery touches the com.kapeli.dash-setapp pref only
-// when one of them exists. An unknown home directory drops the second.
+// admin accounts, ~/Applications/Setapp (if home is known) for standard ones.
+// With -auto-setup, discovery touches com.kapeli.dash-setapp only if one exists.
 func setappApps() []string {
 	apps := []string{"/Applications/Setapp/Dash.app"}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -83,9 +76,8 @@ func setappApps() []string {
 	return apps
 }
 
-// DefaultStatusFile returns the path of Dash's status.json, where Dash
-// writes its API port: ~/Library/Application Support/Dash/.dash_api_server/
-// status.json, as in the Python server.
+// DefaultStatusFile returns the path of the status.json where Dash writes its
+// API port, as in the Python server.
 func DefaultStatusFile() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

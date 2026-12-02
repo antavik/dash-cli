@@ -30,14 +30,12 @@ type fakeResult struct {
 	err error
 }
 
-// FakeRunner is a Runner with scripted results per command line. The key of
-// a command is its name and arguments joined by single spaces, e.g.
-// "open -g -j -b com.kapeli.dashdoc". Every call is recorded, scripted or
-// not; an unscripted call fails with errUnscripted. Like
-// exec.Cmd.Start, a call whose context has already ended is recorded and
-// fails with the context's error at once. A hook set with OnRun runs before
-// the scripted result is returned, so a test can make Dash "start" when open
-// runs, or wait for the context as a killed process does.
+// FakeRunner is a Runner with results scripted per command line: name and
+// args joined by single spaces, e.g. "open -g -j -b com.kapeli.dashdoc".
+// Every call is recorded; an unscripted one fails with errUnscripted. Like
+// exec.Cmd.Start, a call whose context has already ended fails at once with
+// the context's error. An OnRun hook runs before the result is returned, so a
+// test can make Dash "start" or wait for the context like a killed process.
 type FakeRunner struct {
 	mu      sync.Mutex
 	results map[string]fakeResult
@@ -57,9 +55,8 @@ func (r *FakeRunner) Script(key, out string, err error) {
 	r.results[key] = fakeResult{out: []byte(out), err: err}
 }
 
-// OnRun sets fn to run, with the Run context, each time the command line
-// key runs, before its scripted result is returned. fn runs without the
-// runner's lock held.
+// OnRun sets fn to run, with the Run context, each time key runs and before
+// its scripted result is returned. fn runs without the runner's lock held.
 func (r *FakeRunner) OnRun(key string, fn func(ctx context.Context)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -96,9 +93,8 @@ func (r *FakeRunner) Calls() []string {
 	return append([]string(nil), r.calls...)
 }
 
-// writeStatus writes Dash's status.json, exactly {"port":N} as Dash 8.2
-// writes it, into dir and returns its path. Calling it again rewrites the
-// file, as Dash does when it starts on a new port.
+// writeStatus writes status.json into dir exactly as Dash 8.2 does
+// ({"port":N}) and returns its path. Call it again to simulate a new port.
 func writeStatus(t testing.TB, dir string, port int) string {
 	t.Helper()
 	return writeStatusRaw(t, dir, fmt.Sprintf(`{"port":%d}`, port))
@@ -114,8 +110,7 @@ func writeStatusRaw(t testing.TB, dir, body string) string {
 	return path
 }
 
-// logRecord is one captured log record: its level and its attrs. Tests check
-// level and attrs, never the message.
+// logRecord is a captured record. Tests check level and attrs, never the message.
 type logRecord struct {
 	level slog.Level
 	attrs map[string]slog.Value
@@ -127,7 +122,6 @@ type logCapture struct {
 	records []logRecord
 }
 
-// logger returns a logger that writes into c.
 func (c *logCapture) logger() *slog.Logger {
 	return slog.New(&captureHandler{c: c})
 }
@@ -157,9 +151,8 @@ func (c *logCapture) withAttrs(keys ...string) []logRecord {
 	return out
 }
 
-// captureHandler is the slog.Handler behind logCapture. The Service logs
-// only flat attrs through LogAttrs, never through With or WithGroup, so the
-// handler ignores both.
+// captureHandler backs logCapture. The Service logs only flat attrs through
+// LogAttrs, never With or WithGroup, so the handler ignores both.
 type captureHandler struct {
 	c *logCapture
 }
@@ -182,15 +175,12 @@ func (h *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 
 func (h *captureHandler) WithGroup(string) slog.Handler { return h }
 
-// Helpers shared by the operation tests (list_docsets, search, load_page,
-// enable_fts).
+// Helpers shared by the operation tests.
 
-// validatingService returns a Service in discovery mode with status.json on
-// statusPort, every port of the fake answering (so any request, a page
-// included, is recorded), and both AutoLaunch and AutoSetup on, with open
-// scripted to succeed. Any probe would send GET /health and any discovery
-// cycle would call the Runner, so a validation failure that reached
-// withDash shows in Requests() or Calls().
+// validatingService returns a discovery-mode Service with status.json on
+// statusPort, every fake port answering, AutoLaunch and AutoSetup on, and open
+// scripted to succeed. Any validation failure that reached withDash would
+// then show in Requests() or Calls().
 func validatingService(t *testing.T, f *fakeDash) *Service {
 	t.Helper()
 	opts := f.discoveryOptions(writeStatus(t, f.dir, statusPort))
@@ -206,9 +196,8 @@ func discoveredService(t *testing.T, f *fakeDash) *Service {
 	return newService(t, f.discoveryOptions(statusFileOnPort(t, f)))
 }
 
-// requireDiscoveredCall fails unless the fake received exactly GET /health
-// and then GET path, both on statusPort, and the Runner ran nothing: the op
-// went through discovery (withDash) and sent its request to the port found.
+// requireDiscoveredCall fails unless the fake got exactly GET /health then
+// GET path, both on statusPort, and the Runner ran nothing.
 func requireDiscoveredCall(t *testing.T, f *fakeDash, path string) {
 	t.Helper()
 	got := f.tr.Requests()
@@ -222,8 +211,7 @@ func requireDiscoveredCall(t *testing.T, f *fakeDash, path string) {
 	requireNoRunnerCalls(t, f.runner)
 }
 
-// requireNothingSent fails if the fake received any request or the Runner
-// ran any command.
+// requireNothingSent fails if the fake got a request or the Runner ran anything.
 func requireNothingSent(t *testing.T, f *fakeDash) {
 	t.Helper()
 	if got := f.tr.Requests(); len(got) != 0 {
@@ -232,8 +220,7 @@ func requireNothingSent(t *testing.T, f *fakeDash) {
 	requireNoRunnerCalls(t, f.runner)
 }
 
-// requireErrorField fails unless field is set to the Text() of err, which
-// must be a *dashapi.Error.
+// requireErrorField fails unless field holds the Text() of err, a *dashapi.Error.
 func requireErrorField(t *testing.T, field *string, err error) {
 	t.Helper()
 	var de *dashapi.Error
@@ -248,8 +235,7 @@ func requireErrorField(t *testing.T, field *string, err error) {
 	}
 }
 
-// requireCanceled fails unless err is context.Canceled as is, not a
-// *dashapi.Error.
+// requireCanceled fails unless err is context.Canceled, not a *dashapi.Error.
 func requireCanceled(t *testing.T, err error) {
 	t.Helper()
 	if !errors.Is(err, context.Canceled) {

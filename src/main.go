@@ -29,13 +29,14 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// version is set at build time with -ldflags "-X main.version=1.2.3".
 var version = "dev"
 
 func main() {
 	var cfg config.Config
+
 	fs := newFlagSet(&cfg)
 	action, err := parseCommandLine(fs, &cfg, os.Args[1:])
+
 	switch {
 	case errors.Is(err, errNoCommand):
 		printUsage(os.Stderr)
@@ -52,8 +53,6 @@ func main() {
 	}
 }
 
-// newFlagSet defines the global flags into cfg. Its own set keeps other
-// packages' flags out of the help; it prints nothing itself.
 func newFlagSet(cfg *config.Config) *flag.FlagSet {
 	fs := flag.NewFlagSet("dash-cli", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -61,13 +60,11 @@ func newFlagSet(cfg *config.Config) *flag.FlagSet {
 	return fs
 }
 
-// errNoCommand means no command was given; main prints the help.
 var errNoCommand = errors.New("no command")
 
-// parseCommandLine parses global flags, the command and its arguments.
-// -h, -help and "help" give an action that prints help. Any error means bad
-// usage. fs must come from newFlagSet(cfg), so parsing fills cfg; its values
-// are not checked here but in cmd.WithService (design §9).
+// parseCommandLine parses global flags, the command and its arguments. Help
+// requests give a help action; any error means bad usage. fs must come from
+// newFlagSet(cfg). Values are validated later, in cmd.WithService (design §9).
 func parseCommandLine(fs *flag.FlagSet, cfg *config.Config, argv []string) (cmd.Action, error) {
 	showVersion := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(argv); err != nil {
@@ -89,8 +86,7 @@ func parseCommandLine(fs *flag.FlagSet, cfg *config.Config, argv []string) (cmd.
 	if !ok {
 		return nil, fmt.Errorf("unknown command %q", fs.Arg(0))
 	}
-	// c parses into a copy of the global flags, so its own flags stay out
-	// of fs and the top-level help.
+	// c parses into a copy of the global flags, keeping its own flags out of fs.
 	cfs := flag.NewFlagSet(c.Name, flag.ContinueOnError)
 	cfs.SetOutput(io.Discard)
 	fs.VisitAll(func(f *flag.Flag) { cfs.Var(f.Value, f.Name, f.Usage) })
@@ -112,13 +108,10 @@ func printVersion(_ context.Context, _ config.Config, stdio cmd.IO) error {
 	return err
 }
 
-// run calls action with the process's streams and a context that ends on
-// SIGINT or SIGTERM. The context has no deadline: -timeout bounds each
-// operation, not the process, so an MCP session can run for hours.
-//
-// The first signal cancels the context; after it the default handling is
-// restored, so a second SIGINT or SIGTERM ends the process even if the
-// action is stuck in work that doesn't watch the context.
+// run calls action with the process's streams and a context canceled by
+// SIGINT or SIGTERM. It has no deadline: -timeout bounds each operation, so an
+// MCP session can run for hours. After the first signal the default handling
+// is restored, so a second one ends the process even if the action is stuck.
 func run(cfg config.Config, action cmd.Action) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -130,7 +123,6 @@ func run(cfg config.Config, action cmd.Action) error {
 	return action(ctx, cfg, cmd.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 }
 
-// exitCode maps an action's error to the exit codes in design §9.
 func exitCode(err error) int {
 	if err == nil {
 		return 0
@@ -147,9 +139,8 @@ func exitCode(err error) int {
 	return 1
 }
 
-// errorLine is the one line main prints to stderr when an action fails. A
-// *dashapi.Error contributes its hint too, since that is what the caller
-// acts on.
+// errorLine is the stderr line for a failed action. It includes a
+// *dashapi.Error's hint, since that is what the caller acts on.
 func errorLine(err error) string {
 	if de, ok := errors.AsType[*dashapi.Error](err); ok {
 		return "dash-cli: " + de.Text()
@@ -157,9 +148,6 @@ func errorLine(err error) string {
 	return "dash-cli: " + err.Error()
 }
 
-// usageTail is the part of the top-level help after the commands, as in
-// design §9. It is written out rather than built with fs.PrintDefaults, so
-// -f and -format share a line and each flag shows its value form.
 const usageTail = `
 Environment:
   DASH_API_URL   Dash API base URL; skips discovery (loopback only)
@@ -176,13 +164,12 @@ Flags:
 Run "dash-cli help <command>" for command details.
 `
 
-// synopsisMax is the widest synopsis that shares a line with its summary in
-// the top-level help; a longer one puts its summary on the next line, so
-// one long command doesn't push every summary right (design §9).
+// synopsisMax is the widest synopsis that shares a line with its summary; a
+// longer one moves its summary to the next line, so one long command doesn't
+// push every summary right.
 const synopsisMax = 40
 
-// printUsage prints the top-level help. The flags section is the fixed text
-// in usageTail (design §9), not fs.PrintDefaults.
+// printUsage prints the top-level help.
 func printUsage(w io.Writer) {
 	type line struct{ synopsis, summary string }
 	var lines []line
@@ -208,7 +195,6 @@ func printUsage(w io.Writer) {
 	fmt.Fprint(w, usageTail)
 }
 
-// parseHelp handles "help [command]".
 func parseHelp(args []string) (cmd.Action, error) {
 	if len(args) > 1 {
 		return nil, errors.New("help takes at most one command")
@@ -223,7 +209,6 @@ func parseHelp(args []string) (cmd.Action, error) {
 	return helpAction(func(w io.Writer) { printCommandUsage(w, c) }), nil
 }
 
-// helpAction prints requested help to stdout.
 func helpAction(printHelp func(io.Writer)) cmd.Action {
 	return func(_ context.Context, _ config.Config, stdio cmd.IO) error {
 		printHelp(stdio.Out)
@@ -231,8 +216,6 @@ func helpAction(printHelp func(io.Writer)) cmd.Action {
 	}
 }
 
-// printCommandUsage prints c's forms and its own flags. c.Parse defines its
-// flags on a fresh set, without the global ones; "-h" stops it right after.
 func printCommandUsage(w io.Writer, c cmd.Command) {
 	fs := flag.NewFlagSet(c.Name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

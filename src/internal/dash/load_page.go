@@ -13,28 +13,18 @@ import (
 	"github.com/antavik/dash-cli/src/internal/page"
 )
 
-// msgTooComplex is the error of a page the converter refuses as too
-// costly to convert (page.ErrTooComplex).
 const msgTooComplex = "The page is too complex to convert to Markdown."
 
-// LoadPage loads the documentation page loadURL points to, cut to the
-// section its fragment names, as Markdown, from rune offset on. LoadURL
-// echoes the input, made safe by dashapi.Printable, on success and on every
-// failure; the checks, the fragment and the request use the raw input.
+// LoadPage loads the page loadURL points to as Markdown, cut to the section
+// its fragment names, from rune offset on. LoadURL echoes the input through
+// dashapi.Printable; everything else uses the raw input.
 //
-// The load_url policy, the offset and the page size are checked before any
-// discovery or request. Discovery then runs as for every operation (the
-// user's decision; Python skips it), and the page request goes to the
-// load_url's own port, Dash's doc server. A chunk holds at most
-// (budget - envelope) * 4 bytes, where the envelope is the estimate of the
-// empty result carrying the load_url (design §11); follow NextOffset for the
-// rest.
-//
-// Every call fetches the page, so a chunk never comes from a page Dash no
-// longer serves. The Markdown of a page read in several chunks is kept in
-// s.pages until its last chunk is served, and reused while the fetched body
-// has the same length and digest, so paging through a page converts it once
-// instead of once per chunk.
+// The load_url policy, offset and page size are checked before any discovery
+// or request. Unlike Python, it then runs discovery (the user's decision). The
+// page is fetched from the load_url's own port (Dash's doc server). A chunk holds at most (budget - envelope) * 4
+// bytes (design §11); follow NextOffset for the rest. Every call refetches,
+// so a chunk never comes from a page Dash no longer serves; s.pages lets
+// paging convert the page only once.
 func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (DocumentationPage, error) {
 	out := DocumentationPage{LoadURL: dashapi.Printable(loadURL)}
 	target, err := Check(loadURL)
@@ -53,10 +43,8 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 			Hint: dashapi.HintUseSearchURL,
 		})
 	}
-	// Two fragments of one page are two sections, so the cache key holds
-	// the anchor as well as the checked URL. The checked URL never holds a
-	// NUL (url.Parse rejects control bytes), so the first NUL ends it and
-	// no two (URL, anchor) pairs share a key.
+	// Two fragments are two sections, so the key includes the anchor. The
+	// checked URL cannot contain NUL (url.Parse rejects it), so keys are unique.
 	anchor, _ := page.ParseFragment(loadURL)
 	key := target.String() + "\x00" + anchor
 
@@ -67,9 +55,7 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		return err
 	})
 	if err != nil {
-		// The page is stale or Dash is gone, and the agent usually gives up
-		// on it: don't keep its Markdown. The entry is never served after a
-		// failed fetch either way.
+		// The page is stale or Dash is gone; the agent usually gives up on it.
 		s.pages.drop(key)
 		return finish(out, err)
 	}
@@ -84,13 +70,10 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 	if convErr == nil {
 		chunk, next, convErr = page.Paginate(md, offset, room*4)
 	}
-	// A conversion error is a bug, not a Dash failure, so it is mapped here,
-	// outside withDash, and leaves the health cache alone. withDash has
-	// already logged status=ok for the request, so the failure gets its own
-	// Error record, with no duration or status attr. A failed conversion
-	// caches nothing. The exception is a page the converter's guard refuses
-	// (page.ErrTooComplex, A-102): not a bug but a hostile or pathological
-	// page, reported with a fixed message.
+	// A conversion error is a bug, not a Dash failure: map it outside withDash
+	// (health cache untouched) and log it separately, since withDash logged
+	// status=ok. page.ErrTooComplex is instead a hostile or
+	// pathological page, reported with a fixed message.
 	if err := convErr; err != nil {
 		if errors.Is(err, page.ErrTooComplex) {
 			err = &dashapi.Error{Kind: dashapi.Failed, Msg: msgTooComplex, Err: err}
@@ -102,8 +85,7 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 		)
 		return finish(out, err)
 	}
-	// Keep the Markdown while chunks remain and let it go with the last one,
-	// so the cache holds a page only while an agent is paging through it.
+	// Cache the Markdown only while chunks remain.
 	switch {
 	case next == nil:
 		s.pages.drop(key)
@@ -114,9 +96,8 @@ func (s *Service) LoadPage(ctx context.Context, loadURL string, offset int) (Doc
 	return out, nil
 }
 
-// pageMarkdown turns a page body into Markdown, cut to the section anchor
-// names ("" for the whole page) and sanitized with Printable. It is
-// Service.markdown outside tests.
+// pageMarkdown is Service.markdown outside tests. An anchor of "" means the
+// whole page.
 func pageMarkdown(body []byte, anchor string) (string, error) {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {

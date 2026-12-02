@@ -2,7 +2,6 @@ package render
 
 import "github.com/antavik/dash-cli/src/internal/dash"
 
-// fts renders one line naming the outcome and the docset.
 func fts(o dash.FTSResult) string {
 	if o.Error != nil {
 		return errorText(*o.Error)

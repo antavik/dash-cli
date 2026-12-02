@@ -7,9 +7,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// page renders the load_url as inline code on the first line, then the
-// content as is, then, when the page is truncated, the footer
-// "_Truncated. next_offset: N._" after a blank line.
+// page renders the load_url as inline code, the content as is and, when
+// truncated, the footer "_Truncated. next_offset: N._" after a blank line.
 func page(o dash.DocumentationPage) string {
 	if o.Error != nil {
 		return errorText(*o.Error)

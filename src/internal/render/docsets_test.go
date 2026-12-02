@@ -131,8 +131,7 @@ func TestMarkdownDocsetsSingleLineFields(t *testing.T) {
 	}
 }
 
-// TestMarkdownDocsetsHostileEscapes: every single-line docset field escapes
-// raw HTML and emphasis (design §8.5).
+// Every single-line docset field escapes raw HTML and emphasis (design §8.5).
 func TestMarkdownDocsetsHostileEscapes(t *testing.T) {
 	fields := []struct {
 		name string

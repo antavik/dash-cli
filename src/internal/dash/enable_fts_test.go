@@ -58,8 +58,6 @@ func TestEnableFTSBlankIdentifier(t *testing.T) {
 	}
 }
 
-// TestEnableFTSDiscovery checks that EnableFTS goes through discovery
-// (withDash), not only the override.
 func TestEnableFTSDiscovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -76,9 +74,8 @@ func TestEnableFTSDiscovery(t *testing.T) {
 	})
 }
 
-// TestEnableFTSNotFound pins the full-shape Out of a failure on Dash's 404
-// (an explicit criterion). The Kind and Hint of each status are dashapi's
-// rows and are not re-tested here.
+// TestEnableFTSNotFound pins the full-shape Out of a failure on Dash's 404.
+// Per-status Kind and Hint are covered by dashapi's tests.
 func TestEnableFTSNotFound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, dashapitest.Handlers{"GET /docsets/enable_fts": "enable_fts_404"})
@@ -110,8 +107,7 @@ func TestEnableFTSCanceled(t *testing.T) {
 
 // TestEnableFTSIdentifierPrintable checks that the echoed Identifier goes
 // through dashapi.Printable on success, on Dash's failure and on the blank
-// check, so an identifier with ESC or C1 controls never reaches the agent's
-// terminal as is (audit A-102).
+// check, so ESC or C1 controls never reach the terminal (audit A-102).
 func TestEnableFTSIdentifierPrintable(t *testing.T) {
 	const dirty = "id\x1b[31mRED\u009b"
 	tests := []struct {

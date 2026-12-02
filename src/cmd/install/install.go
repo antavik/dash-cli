@@ -1,9 +1,3 @@
-// Package install implements "dash-cli install" and "dash-cli uninstall".
-// install adds the dash-api MCP server and the dash-docs skill to the agents
-// it finds (Claude Code and opencode on PATH, Claude Desktop by its settings
-// folder); uninstall removes them again. Both show the agents
-// they found and what they will do, then ask which agents to change. The two
-// commands share one package because they share that prompt.
 package install
 
 import (
@@ -25,11 +19,10 @@ import (
 	inst "github.com/antavik/dash-cli/src/internal/install"
 )
 
-// newEnv returns the machine install works on. Tests replace it with a fake.
+// newEnv returns the machine install works on; tests fake it.
 var newEnv = inst.OSEnv
 
-// exePath returns the dash-cli path to register as the MCP command. Tests
-// replace it with a fixed path.
+// exePath returns the dash-cli path to register as the MCP command.
 var exePath = func() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -38,12 +31,10 @@ var exePath = func() (string, error) {
 	return inst.ExePath(exe, exec.LookPath, os.TempDir())
 }
 
-// geteuid returns the process's effective user ID. Tests replace it.
 var geteuid = os.Geteuid
 
-// homeOwner returns the uid owning the directory home. It uses os.Stat, which
-// follows symlinks: what matters is who owns the directory the agents' files
-// are written into, not a symlink pointing at it. Tests replace it.
+// homeOwner returns the uid owning home, following symlinks: what matters is
+// who owns the directory the agents' files are written into.
 var homeOwner = func(home string) (uid int, err error) {
 	info, err := os.Stat(home)
 	if err != nil {
@@ -56,11 +47,10 @@ var homeOwner = func(home string) (uid int, err error) {
 	return int(st.Uid), nil
 }
 
-// refuseSudo fails when the process runs as root on behalf of a user: under
-// sudo (SUDO_UID set), or as root in a home directory root does not own
-// (e.g. su keeping HOME). Configuring that user's agents as root would leave
-// root-owned files in their home and follow its symlinks as root. Root in its
-// own home (e.g. a container) may go on. verb names the command.
+// refuseSudo fails when running as root on behalf of a user: under sudo
+// (SUDO_UID set) or in a home root does not own (e.g. su keeping HOME). That
+// would leave root-owned files in the user's home and follow its symlinks as
+// root. Root in its own home (e.g. a container) may go on.
 func refuseSudo(env inst.Env, verb string) error {
 	if geteuid() != 0 {
 		return nil
@@ -79,7 +69,6 @@ func refuseSudo(env inst.Env, verb string) error {
 	return nil
 }
 
-// question asks which of the found agents to install into.
 const question = "Install into all found agents? [Y/n or numbers, e.g. 1,2]: "
 
 func init() {
@@ -105,8 +94,6 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	}, nil
 }
 
-// run detects the agents, lists them, asks which to install into unless yes,
-// and installs into the chosen ones.
 func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 	if cfg.Timeout <= 0 {
 		return fmt.Errorf("%w: -timeout must be positive, got %v", cmd.ErrUsage, cfg.Timeout)
@@ -149,8 +136,7 @@ func run(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 // runFunc is the type of inst.Env.Run.
 type runFunc = func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// withTimeout bounds each call of run by -timeout, as every other operation
-// is bounded.
+// withTimeout bounds each call of run by -timeout.
 func withTimeout(run runFunc, cfg config.Config) runFunc {
 	return func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
@@ -171,8 +157,7 @@ func detect(ctx context.Context, env inst.Env) (found []inst.Agent, missing []st
 	return found, missing
 }
 
-// list prints the numbered found agents and the missing ones. Each command
-// prints what a selected agent gets or loses after it.
+// list prints the found agents, numbered, and the missing ones.
 func list(w io.Writer, found []inst.Agent, missing []string) {
 	fmt.Fprintln(w, "Found agents:")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -201,13 +186,10 @@ type answer struct {
 	err  error
 }
 
-// ask prints question until it gets a valid answer and returns which of the
-// n found agents to change. ok is false, with a message printed, when the
-// user declines or stdin ends without an answer. A done ctx returns
-// ctx.Err().
-//
-// One goroutine reads stdin for the whole prompt, so a read blocked when ctx
-// is done never swallows a later answer; it ends at the next line or EOF.
+// ask repeats question until it gets a valid answer and returns which of the
+// n agents to change. ok is false, after a message, when the user declines or
+// stdin ends. One goroutine reads stdin for the whole prompt, so a read still
+// blocked when ctx is done never swallows a later answer.
 func ask(ctx context.Context, stdio cmd.IO, n int, question string) ([]bool, bool, error) {
 	answers := make(chan answer)
 	stop := make(chan struct{})
@@ -263,10 +245,9 @@ func readAnswers(r io.Reader, answers chan<- answer, stop <-chan struct{}) {
 	}
 }
 
-// parseAnswer reads an answer to the prompt for n agents, case-insensitively:
-// "", "y" or "yes" selects all, "n" or "no" none (ok false), and numbers
-// 1..n separated by commas and/or spaces select those agents. valid is false
-// for anything else.
+// parseAnswer parses an answer for n agents, case-insensitively: "", "y" or
+// "yes" selects all, "n" or "no" none (ok false), and numbers 1..n separated
+// by commas or spaces select those. valid is false for anything else.
 func parseAnswer(line string, n int) (selected []bool, ok, valid bool) {
 	switch strings.ToLower(line) {
 	case "", "y", "yes":
@@ -289,7 +270,6 @@ func parseAnswer(line string, n int) (selected []bool, ok, valid bool) {
 	return selected, true, true
 }
 
-// all selects every one of n agents.
 func all(n int) []bool {
 	selected := make([]bool, n)
 	for i := range selected {
@@ -298,14 +278,11 @@ func all(n int) []bool {
 	return selected
 }
 
-// footer follows the result lines whenever at least one agent changed fully.
 const footer = "Restart running agent sessions, and open Claude Desktop again if you quit it, to load the changes."
 
-// applySelected runs do on each selected agent in order, printing the result
-// line it returns, and fails if do reported a failure for any agent. verb
-// names the command in the error, e.g. "install failed for 1 agent(s)". The
-// footer is printed whenever at least one agent succeeded, even when another
-// failed.
+// applySelected runs do on each selected agent in order, printing its result
+// line, and fails if any agent failed; verb names the command in the error.
+// The footer is printed if any agent succeeded, even when another failed.
 func applySelected(ctx context.Context, w io.Writer, found []inst.Agent, selected []bool, verb string,
 	do func(inst.Agent) (line string, failed bool),
 ) error {

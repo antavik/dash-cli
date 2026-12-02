@@ -6,33 +6,18 @@ import (
 	"testing"
 )
 
-// Audit A-102 follow-up (nesting amplification): every <blockquote> level
-// prefixes each output line with "> " and every list level indents each line
-// by its marker width, re-copying the nested content at each level. A page
-// with no '[' and no table therefore cost the guard nothing while 23 KB of
-// nested <ol start=1000000000000000000> rendered as 8.4 MB.
+// Audit A-102 nesting amplification: each blockquote or list level prefixes
+// every output line and re-copies the nested content, so with no '[' and no
+// table, 23 KB of nested <ol start=1000000000000000000> rendered as 8.4 MB.
 //
-// The guard models it per line: 3 lines per element (linesPerElement), one
-// per '\n' of rendered pre/code text and one per table row:
+// The figures below use the model in complexity.go: per line, output +=
+// 2 * indent (limit 1<<25) and work += indent * levels (limit 1<<30), where
+// indent sums the ancestor prefix widths (blockquote and ul 2, ol digits + 2,
+// emphasis and headings 4) and levels counts them. They count one line per
+// element; the real 3 changes no outcome. <ol start=1000000000000000000> has
+// a 21-column marker.
 //
-//	indent = sum of the per-line prefix widths of the ancestor containers
-//	         (blockquote 2; li in ul 2; li in ol digits(last number) + 2, at
-//	         most 22; b, strong, em, i and h1–h6 4)
-//	levels = number of those ancestors
-//	output += 2 * indent    (limit 1<<25 = 33,554,432)
-//	work   += indent * levels (limit 1<<30 = 1,073,741,824)
-//
-// plus 2 * levels of work per text byte (4 for '<' and '>'), and container
-// depth (each of those containers, and li, counts one) is at most 64. The
-// per-case figures below predate the 3-lines-per-element charge, which
-// triples their element terms without changing any outcome; see
-// complexity_prerender_test.go.
-//
-// For <ol start=1000000000000000000> with one item the marker is
-// "1000000000000000000. ": 19 digits + 2 = 21 columns.
-//
-// The same safety rule as complexity_test.go applies: attack inputs only go
-// to checkComplexity; ToMarkdown sees them only after requireTooComplex.
+// Safety rule as in complexity_test.go.
 
 // nest wraps inner in depth copies of open and close.
 func nest(open, close string, depth int, inner string) string {
@@ -48,38 +33,31 @@ func TestCheckComplexityNesting(t *testing.T) {
 		want error // nil or ErrTooComplex
 	}{
 		{
-			// The audit repro, scaled up. Depth 500 > 64. Also indent 1000,
-			// levels 500: work 20000 * 1000 * 500 = 1e10 > 1<<30.
+			// The audit repro, scaled up: depth 500 > 64; work 1e10.
 			name: "500 nested blockquotes around 20000 paragraphs",
 			src:  nest("<blockquote>", "</blockquote>", 500, strings.Repeat("<p>x</p>", 20000)),
 			want: ErrTooComplex,
 		},
 		{
-			// The audit repro, scaled up. Depth 400 > 64. Also indent
-			// 200 * 21 = 4200, levels 200: work 20000 * 4200 * 200 = 1.7e10.
+			// The audit repro, scaled up: depth 400 > 64; work 1.7e10.
 			name: "200 nested ol start=1e18 around 20000 br",
 			src:  nest(bigStart, "</li></ol>", 200, strings.Repeat("x<br>", 20000)),
 			want: ErrTooComplex,
 		},
 		{
-			// Depth 60 is allowed. indent 60 * 2 = 120, levels 60:
-			// work 200000 * 120 * 60 = 1.44e9 > 1<<30 (output
-			// 200000 * 2 * 120 = 4.8e7 is over 1<<25 as well).
+			// Depth 60 is allowed; work 200000 * 120 * 60 = 1.44e9 is not.
 			name: "60 nested blockquotes around 200000 br",
 			src:  nest("<blockquote>", "</blockquote>", 60, strings.Repeat("<br>", 200000)),
 			want: ErrTooComplex,
 		},
 		{
-			// Every pre line gets the 120-column prefix too (24 MB of output).
-			// Each '\n' costs like an element: work 200000 * 120 * 60 = 1.44e9.
+			// Every pre line gets the 120-column prefix: work 1.44e9.
 			name: "60 nested blockquotes around a pre of 200000 lines",
 			src:  nest("<blockquote>", "</blockquote>", 60, "<pre>"+strings.Repeat("y\n", 200000)+"</pre>"),
 			want: ErrTooComplex,
 		},
 		{
-			// Depth 30 * 2 = 60 is allowed. indent 30 * 21 = 630, levels 30:
-			// work 80000 * 630 * 30 = 1.5e9 > 1<<30;
-			// output 80000 * 2 * 630 = 1.0e8 > 1<<25.
+			// Depth 60 is allowed; work 80000 * 630 * 30 = 1.5e9 is not.
 			name: "30 nested ol start=1e18 around 80000 br",
 			src:  nest(bigStart, "</li></ol>", 30, strings.Repeat("x<br>", 80000)),
 			want: ErrTooComplex,
@@ -90,7 +68,6 @@ func TestCheckComplexityNesting(t *testing.T) {
 			want: ErrTooComplex,
 		},
 		{
-			// Depth exactly 64: indent 128, levels 64, one element: trivial cost.
 			name: "64 nested blockquotes, tiny content",
 			src:  nest("<blockquote>", "</blockquote>", 64, "<p>x</p>"),
 			want: nil,
@@ -108,15 +85,13 @@ func TestCheckComplexityNesting(t *testing.T) {
 			want: nil,
 		},
 		{
-			// indent <= 2 + 2 + (3 + 2) = 9, levels 3; ~1000 elements:
-			// work ~ 27,000, output ~ 18,000.
+			// indent <= 9, levels 3, ~1000 elements: work ~27,000.
 			name: "3-level nested list with 300 items",
 			src:  threeLevelList(300),
 			want: nil,
 		},
 		{
-			// indent 6, levels 3; 200 paragraphs plus a 2000-line pre:
-			// work ~ 2200 * 18, output ~ 2200 * 12.
+			// indent 6, levels 3, ~2200 lines: work ~2200 * 18.
 			name: "3 nested blockquotes with 200 paragraphs and a long pre",
 			src: nest("<blockquote>", "</blockquote>", 3,
 				strings.Repeat("<p>Some <em>quoted</em> prose with <code>code</code>.</p>", 200)+
@@ -124,9 +99,7 @@ func TestCheckComplexityNesting(t *testing.T) {
 			want: nil,
 		},
 		{
-			// legitPage has ~15,000 elements; inside a blockquote, a ul li and
-			// an ol li (indent 2 + 2 + 3 = 7, levels 3): work ~ 15,000 * 21.
-			// Its bracket cost is unchanged (~6.6e8).
+			// ~15,000 elements at indent 7, levels 3: work ~15,000 * 21.
 			name: "legit page inside a blockquote and nested list items",
 			src:  "<blockquote><ul><li><ol><li>" + legitPage() + "</li></ol></li></ul></blockquote>",
 			want: nil,
@@ -138,8 +111,7 @@ func TestCheckComplexityNesting(t *testing.T) {
 			want: nil,
 		},
 		{
-			// start + items - 1 overflows int in the library; the marker is
-			// at most 20 digits.
+			// start + items - 1 overflows int in the library.
 			name: "ol start max int64",
 			src:  `<ol start=9223372036854775807><li>a</li><li>b</li><li>c</li></ol>`,
 			want: nil,
@@ -181,8 +153,7 @@ func threeLevelList(n int) string {
 	return b.String()
 }
 
-// ToMarkdown refuses a page the nesting model rejects. The input is tiny, so a
-// ToMarkdown that skipped the guard would fail fast here.
+// The input is tiny, so a ToMarkdown without the guard fails fast.
 func TestToMarkdownRejectsDeepNesting(t *testing.T) {
 	src := nest("<blockquote>", "</blockquote>", 65, "<p>x</p>")
 	requireTooComplex(t, src)
@@ -195,7 +166,6 @@ func TestToMarkdownRejectsDeepNesting(t *testing.T) {
 	}
 }
 
-// Ordinary nesting (four levels of quotes and lists) still converts.
 func TestToMarkdownConvertsShallowNesting(t *testing.T) {
 	src := `<blockquote><p>quote</p><ul><li>outer<ol start=3><li>inner<blockquote><p>deep</p></blockquote></li></ol></li></ul></blockquote>`
 	if err := guardBody(t, src); err != nil {

@@ -19,8 +19,7 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
 
-// opRoutes maps each op to the fake's route key and the request path get
-// sends for it. The fake serves API routes and pages on one port.
+// opRoutes maps each op to the fake's route key and the path get sends.
 var opRoutes = map[string]struct{ route, path string }{
 	"health":       {"GET /health", "/health"},
 	"docsets_list": {"GET /docsets/list", "/docsets/list"},
@@ -99,8 +98,7 @@ func TestDoSendsToTargetNotBase(t *testing.T) {
 	checkOneRequest(t, docs, "/Dash/abcd/index.html", "x=1&a=2")
 }
 
-// redirectTransport answers every request to /start with a 302 to /target
-// and counts the requests to /target.
+// redirectTransport redirects /start to /target with a 302 and counts /target hits.
 type redirectTransport struct{ targetHits atomic.Int32 }
 
 func (rt *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -182,8 +180,7 @@ func TestBodyLimit(t *testing.T) {
 	})
 }
 
-// dialWant is the Kind and Hint of a dial error on op: Dash being down for
-// an API op, a stale load_url for a page.
+// dialWant is the Kind and Hint of a dial error on op: Dash down, or a stale page.
 func dialWant(op string) (Kind, string) {
 	if op == "page" {
 		return Failed, HintStaleURL
@@ -234,9 +231,8 @@ func TestDialError(t *testing.T) {
 		}
 	})
 
-	// A transport error that is not a dial (the connection dropped) is a
-	// generic Failed on every op: Dash was reachable, and the load_url is
-	// not known to be stale.
+	// A non-dial transport error (dropped connection) is a generic Failed:
+	// Dash was reachable, and the load_url is not known to be stale.
 	t.Run("non-dial transport error is Failed with no hint", func(t *testing.T) {
 		for _, op := range []string{"search", "page"} {
 			t.Run(op, func(t *testing.T) {
@@ -254,10 +250,8 @@ type errTransport struct{ err error }
 
 func (rt errTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, rt.err }
 
-// TestClassifyRows runs every HTTP row of design §7.2 through get against
-// the fake, with the fixture bodies captured from Dash 8.2.0. Rows naming an
-// op win over general rows; a body that matches no row of its op is a
-// generic Failed with no hint.
+// TestClassifyRows runs every HTTP row of design §7.2 against the fake, with
+// bodies captured from Dash 8.2.0. A body matching no row is a generic Failed.
 func TestClassifyRows(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -273,17 +267,14 @@ func TestClassifyRows(t *testing.T) {
 		{"trial on enable_fts", "enable_fts", "trial_403", TrialExpired, HintTrialExpired},
 		{"trial on page", "page", "trial_403", TrialExpired, HintTrialExpired},
 
-		// search rows.
 		{"search docset not found", "search", "search_400_docset", Failed, HintListDocsets},
 		{"search no docsets found", "search", "search_400_nodocsets", Failed, HintSelectDocsets},
 
-		// enable_fts rows.
 		{"enable_fts docset not found", "enable_fts", "enable_fts_404", Failed, HintListDocsets},
 		{"enable_fts not supported", "enable_fts", "enable_fts_unsupported", Failed, HintFTSUnsupported},
 		{"enable_fts 400 without not supported", "enable_fts", "search_400_docset", Failed, HintListDocsets},
 		{"enable_fts other 400 without not supported", "enable_fts", "search_400_nodocsets", Failed, HintListDocsets},
 
-		// docsets_list row.
 		{"list no docsets installed", "docsets_list", "docsets_list_404", Failed, HintInstallDocsets},
 
 		// page rows: any 404 is stale, a 501 means the API port.
@@ -317,9 +308,8 @@ func TestClassifyRows(t *testing.T) {
 	}
 }
 
-// TestClassifyGenericFailedHoldsBody checks the body excerpt in Msg. The
-// fixture bodies hold their own status digits, so the status itself is
-// asserted by TestClassifyGenericFailedTruncatesAndSanitizesBody (418).
+// The fixture bodies hold their own status digits, so the status itself is
+// checked by TestClassifyGenericFailedTruncatesAndSanitizesBody (418).
 func TestClassifyGenericFailedHoldsBody(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -384,9 +374,8 @@ func TestClassifyDecodeErrorIsFailed(t *testing.T) {
 	}
 }
 
-// stallBodyTransport answers 200 with a body that sends a first chunk, then
-// blocks until the request context ends and fails with its error, as
-// net/http's body does when the context ends mid-read.
+// stallBodyTransport answers 200 with a body that sends one chunk, then fails
+// with the context's error once it ends, as net/http's body does mid-read.
 type stallBodyTransport struct{ reading atomic.Bool }
 
 func (rt *stallBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -528,8 +517,7 @@ func TestPrintable(t *testing.T) {
 		{"C1 first, U+0080", "a\u0080b", "a?b"},
 		{"C1 last, U+009F", "a\u009fb", "a?b"},
 		{"each control rune is one ?", "a\x1b\x1b\u009bb", "a???b"},
-		// A raw 0x9B byte is the 8-bit CSI but not valid UTF-8; it must not
-		// pass through. It decodes to U+FFFD, which is kept.
+		// Raw 0x9B is the 8-bit CSI but invalid UTF-8, so it becomes U+FFFD.
 		{"raw 0x9B byte (invalid UTF-8)", "a\x9b[2Jb", "a\ufffd[2Jb"},
 		{"NBSP kept", "a\u00a0b", "a\u00a0b"},
 		{"narrow NBSP next to the bidi range kept", "10\u202f%", "10\u202f%"},
@@ -556,9 +544,8 @@ func TestPrintable(t *testing.T) {
 	}
 }
 
-// bodyTransport answers every request with status, a Content-Length header
-// of contentLength (-1 for unknown, as with chunked encoding) whatever the
-// body really holds, and the body read from body.
+// bodyTransport answers with status and body, announcing contentLength (-1:
+// unknown, as with chunked encoding) whatever the body really holds.
 type bodyTransport struct {
 	status        int
 	contentLength int64
@@ -640,8 +627,7 @@ func TestBodyLimitWithContentLength(t *testing.T) {
 	}
 }
 
-// A body that fails mid-read is a Failed with no hint, whether its length
-// was announced or not.
+// A body that fails mid-read is Failed with no hint, with or without a length.
 func TestBodyReadErrorWithContentLength(t *testing.T) {
 	for _, cl := range []int64{-1, 100, 1 << 20} {
 		t.Run(strconv.FormatInt(cl, 10), func(t *testing.T) {

@@ -24,8 +24,7 @@ func TestEnableFTSSendsEncodedIdentifier(t *testing.T) {
 			}
 			checkOneRequest(t, srv, "/docsets/enable_fts", tt.rawQuery)
 
-			// The server decodes the identifier back unchanged, and it is the
-			// only parameter.
+			// The identifier round-trips unchanged and is the only parameter.
 			q, err := url.ParseQuery(srv.Requests()[0].RawQuery)
 			if err != nil {
 				t.Fatalf("ParseQuery: %v", err)
@@ -49,8 +48,7 @@ func TestEnableFTSErrors(t *testing.T) {
 		{"400 not supported", "enable_fts_unsupported", Failed, HintFTSUnsupported},
 		{"trial expired", "trial_403", TrialExpired, HintTrialExpired},
 		{"500", "error_500", Failed, ""},
-		// Python parity: enable_docset_fts calls response.json() on the 200
-		// body and reports failure when it does not decode.
+		// Python parity: enable_docset_fts fails when the 200 body isn't JSON.
 		{"200 with a body that is not JSON", "malformed_json", Failed, ""},
 	}
 	for _, tt := range tests {

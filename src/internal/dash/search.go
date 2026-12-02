@@ -8,30 +8,22 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// Search defaults and limits (design §5.2), as in the Python server.
 const (
 	defaultMaxResults = 100
 	minMaxResults     = 1
 	maxMaxResults     = 1000
 )
 
-// nothingFoundWarning is the warning for a query with a space that found
-// nothing, the Python server's text.
 const nothingFoundWarning = "Nothing found. Try to search for fewer terms."
 
-// SearchInput holds the arguments of Search. A nil SearchSnippets means
-// true and a nil MaxResults means 100.
 type SearchInput struct {
 	Query, DocsetIdentifiers string
 	SearchSnippets           *bool
 	MaxResults               *int
 }
 
-// Search searches the docsets in DocsetIdentifiers (comma-separated) for
-// Query. Validation failures make no request. Dash's message, the "nothing
-// found" notice and a truncation notice go into Warning, not Error. The
-// results get the per-copy budget minus the envelope (the estimate of the
-// empty result).
+// Search searches the comma-separated DocsetIdentifiers for Query. Dash's
+// message and the nothing-found and truncation notices go into Warning.
 func (s *Service) Search(ctx context.Context, in SearchInput) (SearchResults, error) {
 	out := SearchResults{Results: []dashapi.SearchResult{}}
 	q, verr := in.query()
@@ -58,7 +50,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) (SearchResults, er
 	if len(all) == 0 && strings.Contains(in.Query, " ") {
 		warnings = append(warnings, nothingFoundWarning)
 	}
-	// The envelope counts the warnings too, the truncation notice at its
+	// The envelope includes the warnings, with the truncation notice at its
 	// longest, so a truncated result with a Dash message stays in budget.
 	longest := strings.Join(append(warnings, truncatedWarning(len(all), len(all))), " ")
 	envelope := estimate(SearchResults{Results: out.Results, Warning: &longest})
@@ -73,15 +65,14 @@ func (s *Service) Search(ctx context.Context, in SearchInput) (SearchResults, er
 	return out, nil
 }
 
-// truncatedWarning says that kept of total results are returned.
 func truncatedWarning(kept, total int) string {
 	return fmt.Sprintf(
 		"Returning %d of %d results to stay within the response budget; narrow the query or lower max_results.",
 		kept, total)
 }
 
-// query validates in and returns the Dash query with the defaults applied.
-// Blank strings are checked after TrimSpace; the strings go out verbatim.
+// query validates in and applies the defaults. Blank checks use TrimSpace,
+// but the strings are sent verbatim.
 func (in SearchInput) query() (dashapi.SearchQuery, *dashapi.Error) {
 	if strings.TrimSpace(in.Query) == "" {
 		return dashapi.SearchQuery{}, invalidInput("Query cannot be empty.")

@@ -11,20 +11,14 @@ import (
 )
 
 // Audit A-102 (N1, N6): ToMarkdown must refuse pages that would make the
-// html-to-markdown converter run in quadratic time or allocate without bound.
-// The guard checkComplexity walks the DOM once, before the converter runs.
+// converter quadratic or allocate without bound.
 //
-// Safety rule for these tests: an attack input is only ever given to
-// ToMarkdown after checkComplexity, on a separate parse, has rejected it
-// (requireTooComplex), or after the guard has clamped it to a size the
-// converter handles quickly. Nothing here asserts wall-clock time.
-//
-// Cost thresholds used in the comments: bracket cost > 1<<30 (1,073,741,824),
-// table cells > 1<<20 (1,048,576), table span work > 1<<26 (67,108,864).
+// Safety rule: an attack input reaches ToMarkdown only after checkComplexity
+// has rejected it on a separate parse (requireTooComplex), or clamped it to a
+// size the converter handles quickly. No test asserts wall-clock time.
 
 func brackets(n int) string { return strings.Repeat("[", n) }
 
-// guardBody runs checkComplexity on the <body> of src.
 func guardBody(t *testing.T, src string) error {
 	t.Helper()
 	return checkComplexity(testBody(t, src))
@@ -46,8 +40,7 @@ func TestCheckComplexityBrackets(t *testing.T) {
 		want error // nil or ErrTooComplex
 	}{
 		{
-			// The audit repro: 128 KiB of '[' in one paragraph. Each escaped
-			// '[' scans to the end: cost ~ n^2 = 1.7e10.
+			// The audit repro: each '[' scans to the end, ~n^2 = 1.7e10.
 			name: "128 KiB of unmatched [ in one paragraph",
 			src:  "<p>" + brackets(128<<10) + "</p>",
 			want: ErrTooComplex,
@@ -59,8 +52,7 @@ func TestCheckComplexityBrackets(t *testing.T) {
 			want: ErrTooComplex,
 		},
 		{
-			// The ']' is in a removed element, so it never reaches the output
-			// and does not close anything: 65536 * 2 * 20000 = 2.6e9.
+			// A removed ']' closes nothing: 65536 * 2 * 20000 = 2.6e9.
 			name: "] inside noscript does not reset",
 			src:  "<p>" + brackets(20000) + "<noscript>]</noscript>" + strings.Repeat("a", 1<<16) + "</p>",
 			want: ErrTooComplex,
@@ -94,8 +86,7 @@ func TestCheckComplexityBrackets(t *testing.T) {
 			want: ErrTooComplex,
 		},
 		{
-			// Same shape with plain bytes (weight 2): ~1e8 + 40000 * 2 * 10000
-			// = 9.0e8, under 1<<30.
+			// Plain bytes weigh 2: ~1e8 + 40000 * 2 * 10000 = 9.0e8.
 			name: "plain text of the same length stays under the limit",
 			src:  "<p>" + brackets(10000) + "<span>" + strings.Repeat("a", 40000) + "</span></p>",
 			want: nil,
@@ -166,13 +157,9 @@ func TestCheckComplexitySkipsHead(t *testing.T) {
 	}
 }
 
-// legitPage is about 1 MiB of ordinary prose with 500 unmatched '[' (one per
-// paragraph, never closed) followed by a 2000-row by 6-column table.
-//
-// Bracket cost: paragraph k has open = k over ~2 KiB of text, so
-// sum(k=1..500) 2 * 2100 * k ~ 5.3e8; the table after it adds ~1e8 of text
-// and ~3e7 of elements at open = 500. Total ~6.6e8 < 1<<30.
-// Table: rows 2001 * cols 6 = 12,006 cells, span work 0.
+// legitPage is ~1 MiB of prose with 500 never-closed '[' (one per paragraph)
+// and a 2000x6 table. Bracket cost ~6.6e8: sum(k=1..500) 2 * 2100 * k ~ 5.3e8
+// for the paragraphs, ~1.3e8 for the table at open 500. Cells: 12,006.
 func legitPage() string {
 	var b strings.Builder
 	para := strings.Repeat("lorem ipsum dolor sit amet ", 76) // 2052 bytes
@@ -304,9 +291,7 @@ func attrValue(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-// Spans above 1000 are rewritten to 1000 in the DOM, so the converter that
-// runs afterwards sees the clamped value; values the library would ignore
-// (Atoi error, < 1) are harmless.
+// Spans above 1000 are clamped in the DOM before the converter runs.
 func TestCheckComplexityClampsSpans(t *testing.T) {
 	tests := []struct {
 		name string
@@ -314,13 +299,11 @@ func TestCheckComplexityClampsSpans(t *testing.T) {
 		attr string // attribute expected to be rewritten to "1000"; "" for none
 	}{
 		{
-			// cells: rows (1 + 1) * cols 1000 = 2000.
 			name: "colspan 2^62",
 			src:  `<table><tr><td colspan=4611686018427387904>x</td></tr></table>`,
 			attr: "colspan",
 		},
 		{
-			// cells: rows (1 + 1000) * cols (1 + 1) = 2002; span work 999 * 2.
 			name: "rowspan max int64",
 			src:  `<table><tr><td rowspan=9223372036854775807>x</td></tr></table>`,
 			attr: "rowspan",
@@ -367,26 +350,21 @@ func TestCheckComplexityClampsSpans(t *testing.T) {
 	}
 }
 
-// tableRepeat returns n copies of a table whose single row holds one cell with
-// colspan=1000 and one with rowspan=1000.
-//
-// Per table: rows 1 + 1000 = 1001; cols (1000 + 1) + 1 = 1002;
-// cells 1001 * 1002 = 1,003,002 <= 1<<20; span work (999 + 999) * 1002 =
-// 2,001,996 <= 1<<26.
+// tableRepeat returns n tables of one row: a colspan=1000 and a rowspan=1000
+// cell. Per table: rows 1001, cols 1002, cells 1,003,002 <= 1<<20, span work
+// (999 + 999) * 1002 = 2,001,996.
 func tableRepeat(n int) string {
 	return strings.Repeat(`<table><tr><td colspan=1000>a</td><td rowspan=1000>b</td></tr></table>`, n)
 }
 
-// colspanRows returns a table of k rows, each one cell with colspan=1000.
-//
-// rows k + 1; cols 1000; cells (k + 1) * 1000; span work k * 999 * 1000.
+// colspanRows returns a table of k rows of one colspan=1000 cell: cells
+// (k + 1) * 1000, span work k * 999 * 1000.
 func colspanRows(k int) string {
 	return "<table>" + strings.Repeat(`<tr><td colspan=1000>a</td></tr>`, k) + "</table>"
 }
 
-// alternatingRowspanTable returns a 6-column table of rows rows (no header)
-// whose even rows start with a rowspan=2 cell covering the next row's first
-// column.
+// alternatingRowspanTable returns a 6-column table without header whose even
+// rows start with a rowspan=2 cell covering the next row's first column.
 func alternatingRowspanTable(rows int) string {
 	var b strings.Builder
 	b.WriteString("<table>")
@@ -412,9 +390,8 @@ func TestCheckComplexityTables(t *testing.T) {
 		want error
 	}{
 		{
-			// The audit repro (60 bytes, 16 MB of output). Clamped to
-			// 1000/1000: rows 1001; cols 1000 + 1000 = 2000; cells 2,002,000
-			// > 1<<20 and span work 999,999 * 2000 ~ 2e9 > 1<<26.
+			// The audit repro (60 bytes, 16 MB of output). Clamped: cells
+			// 1001 * 2000 > 1<<20, span work 999,999 * 2000 ~ 2e9 > 1<<26.
 			name: "one cell colspan=2000 rowspan=2000",
 			src:  `<table><tr><td colspan=2000 rowspan=2000>x</td></tr></table>`,
 			want: ErrTooComplex,
@@ -437,8 +414,7 @@ func TestCheckComplexityTables(t *testing.T) {
 			want: nil,
 		},
 		{
-			// cells 101,000 <= 1<<20; span work 100 * 999 * 1000 =
-			// 99,900,000 > 1<<26.
+			// cells 101,000; span work 100 * 999 * 1000 = 99,900,000.
 			name: "span work over the limit with few cells",
 			src:  colspanRows(100),
 			want: ErrTooComplex,
@@ -450,25 +426,19 @@ func TestCheckComplexityTables(t *testing.T) {
 			want: ErrTooComplex,
 		},
 		{
-			// A row is at most the widest row plus the colspans of the
-			// rowspan cells covering it: cols 6 + 1 = 7, rows 1500 + 1 header
-			// + 2 = 1503, cells ~10,521 (the plugin renders ~9,000). Charging
-			// every row with all 750 rowspan cells, (1500 + 2) * (6 + 750) =
-			// 1,135,512 > 1<<20, was a false positive.
+			// Each row is charged only the rowspans covering it (cols 7,
+			// ~10,521 cells), not all 750 (1,135,512 cells > 1<<20).
 			name: "1500-row table with a rowspan=2 cell every other row",
 			src:  alternatingRowspanTable(1500),
 			want: nil,
 		},
 		{
-			// Many rowspans covering the same rows still count in full: the
-			// plugin renders 1100 * 1000 = 1.1M cells > 1<<20 (and span
-			// work 1100 * 999 * 1100 > 1<<26).
+			// Rowspans over the same rows count in full: 1.1M cells > 1<<20.
 			name: "1100 rowspan=1000 cells in one row",
 			src:  "<table><tr>" + strings.Repeat("<td rowspan=1000>a</td>", 1100) + "</tr></table>",
 			want: ErrTooComplex,
 		},
 		{
-			// The template content is not rendered, so its table is ignored.
 			name: "huge table inside template",
 			src:  `<template><table><tr><td colspan=2000 rowspan=2000>x</td></tr></table>` + tableRepeat(2) + `</template><p>ok</p>`,
 			want: nil,
@@ -494,8 +464,7 @@ func TestCheckComplexityTables(t *testing.T) {
 var tableUnderline = regexp.MustCompile(`^\|(:?-+:?\|)+$`)
 
 // renderedTableCells counts the cells of every Markdown table row in md,
-// including the (possibly empty) header row. The header underline is not a
-// row of cells: it is one short marker per column.
+// including the (possibly empty) header row but not the underline.
 func renderedTableCells(md string) int {
 	n := 0
 	for line := range strings.SplitSeq(md, "\n") {
@@ -507,9 +476,8 @@ func renderedTableCells(md string) int {
 	return n
 }
 
-// The guard's per-table estimate must bound what the converter really renders,
-// including the rows a rowspan adds and the empty header row the library
-// writes for a table without <th>.
+// The estimate must bound what the converter renders, including rows a
+// rowspan adds and the empty header row written for a table without <th>.
 func TestEstimateTableCellsBoundsRenderedCells(t *testing.T) {
 	tests := []struct {
 		name string
@@ -578,20 +546,16 @@ func TestEstimateTableCellsBoundsRenderedCells(t *testing.T) {
 	}
 }
 
-// ToMarkdown runs the guard before the converter. The inputs are ones the
-// guard rejects but the unguarded converter handles quickly, so a ToMarkdown
-// that forgot the guard fails fast here instead of spinning: the guard does
-// not reset at newlines, the library's bracket scan does; the svg cells are
-// tiny. The 128 KiB "[" repro (minutes in the unguarded converter) and the
-// colspan/rowspan=2000 repro are covered by the guard-level tests.
+// The guard rejects these inputs but the unguarded converter handles them
+// quickly (its bracket scan resets at newlines; the svg cells are tiny), so a
+// ToMarkdown without the guard fails fast instead of spinning.
 func TestToMarkdownRejectsTooComplex(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
 	}{
 		{
-			// open 2000 from the first paragraph; the second costs
-			// 512 KiB * 2 * 2000 = 2.1e9 > 1<<30.
+			// open 2000, then 512 KiB * 2 * 2000 = 2.1e9 > 1<<30.
 			name: "unmatched [ before a long paragraph",
 			src:  "<p>" + brackets(2000) + "</p><p>" + strings.Repeat("a", 512<<10) + "</p>",
 		},
@@ -653,8 +617,6 @@ func TestToMarkdownDropsTemplate(t *testing.T) {
 	checkMarkdown(t, md, []string{"before", "after"}, nil, []string{"TEMPLATESECRET", "TEMPLATECELL"})
 }
 
-// With minimal cell padding a short cell is not padded to its column's widest
-// cell, so output grows with the input, not with rows times the widest cell.
 func TestToMarkdownTableMinimalPadding(t *testing.T) {
 	wide := strings.Repeat("x", 50)
 	src := `<table><tr><th>` + wide + `</th><th>B</th></tr><tr><td>s</td><td>t</td></tr></table>`
@@ -665,8 +627,8 @@ func TestToMarkdownTableMinimalPadding(t *testing.T) {
 	checkMarkdown(t, md, []string{"| " + wide + " | B |", "| s | t |"}, nil, []string{"s     "})
 }
 
-// A root the converter removes renders nothing. The guard skips it, so the
-// converter must not render its children either (root bypass).
+// The guard skips a root the converter removes, so its children must not be
+// rendered either (root bypass).
 func TestToMarkdownSkippedRootRendersNothing(t *testing.T) {
 	for _, tt := range skippedRootPages {
 		t.Run(tt.tag, func(t *testing.T) {

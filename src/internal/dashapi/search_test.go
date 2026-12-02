@@ -175,10 +175,9 @@ func TestSearchClipsToMaxResults(t *testing.T) {
 }
 
 func TestSearchPrintable(t *testing.T) {
-	// search_special_chars' text plus control characters: \u001b ESC,
-	// U+202E RIGHT-TO-LEFT OVERRIDE, \u0007 BEL, \u0085 NEL (C1), U+2066 LRI.
-	// load_url is Dash-provided text too (design §12) and is printed verbatim
-	// in Markdown (§8.5), so it is sanitized like every other field.
+	// search_special_chars' text plus \u001b ESC, U+202E RLO, \u0007 BEL,
+	// \u0085 NEL (C1) and U+2066 LRI. load_url is printed verbatim in Markdown
+	// (design §12, §8.5), so it is sanitized like every other field.
 	const body = `{"results":[{` +
 		`"docset":"HTML\u001b[0m",` +
 		`"description":"Use <script> & ` + "`code`" + `\nsecond\u202eline",` +
@@ -207,9 +206,8 @@ func TestSearchPrintable(t *testing.T) {
 	}}, Message: strPtr("Index?]0;owned? building; 日本語 😀")})
 }
 
-// Security audit A-102: SKILL.md tells agents to single-quote load_urls in
-// shell, so a "'" from a docset file name must not reach them raw. load_url's
-// "'" becomes "%27" in the path and the fragment; other fields keep "'".
+// Security audit A-102: agents single-quote load_urls in shell (SKILL.md), so
+// load_url's "'" becomes "%27" in path and fragment; other fields keep "'".
 func TestSearchLoadURLQuoteEscaped(t *testing.T) {
 	const body = `{"results":[{` +
 		`"name":"it's","type":"Function",` +
@@ -275,9 +273,8 @@ func TestSearchErrors(t *testing.T) {
 	}
 }
 
-// Dash's "no results" entry is {} or null; whitespace around or inside it
-// does not make it a result. An object with only keys the client does not
-// know is still a result, not an empty entry.
+// Dash's "no results" entry is {} or null, whitespace included. An object
+// with only unknown keys is still a result.
 func TestSearchDropsEmptyEntriesKeepsUnknownKeys(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -305,9 +302,8 @@ func TestSearchDropsEmptyEntriesKeepsUnknownKeys(t *testing.T) {
 	}
 }
 
-// An entry that is not an object, or an object with a wrongly typed known
-// field, is a decode error: Failed, no hint, and a message that reads as a
-// decode failure without leaking Go's anonymous struct or map types.
+// A non-object entry or a wrongly typed known field is a decode error: Failed,
+// no hint, and no Go struct or map types leaked into the message.
 func TestSearchBadEntryIsDecodeFailure(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -353,8 +349,6 @@ func TestSearchBadEntryPastMaxResultsIsIgnored(t *testing.T) {
 	checkJSON(t, got.Results, []SearchResult{hitResult("a")})
 }
 
-// isEmptyEntry spots Dash's "no results" entry on the raw JSON: null, or an
-// object with no members, with any JSON whitespace around or inside it.
 func TestIsEmptyEntry(t *testing.T) {
 	tests := []struct {
 		raw  string

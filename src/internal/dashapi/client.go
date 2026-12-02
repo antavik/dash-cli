@@ -14,27 +14,20 @@ import (
 	"unicode/utf8"
 )
 
-// Client talks to Dash's local HTTP API. It is safe to call from several
-// goroutines at once.
 type Client struct {
 	base url.URL
 	hc   *http.Client
 }
 
-// NewTransport returns a clone of http.DefaultTransport with no proxy: Dash
-// is on loopback, and a proxy from the environment would see every query and
-// page. Each call makes a new transport with its own idle connections, so a
-// caller that builds several clients should make one and pass it to each New.
 func NewTransport() *http.Transport {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	return tr
 }
 
-// New returns a client for the Dash API at base, e.g. http://127.0.0.1:50001.
-// Only the scheme and host of base are used. A nil rt means a new
-// NewTransport. rt is always wrapped in the policy client: redirects are
-// never followed.
+// New returns a client for the Dash API at base, e.g. http://127.0.0.1:50001;
+// only its scheme and host are used. A nil rt means NewTransport(). Whatever
+// rt is, redirects are never followed.
 func New(base url.URL, rt http.RoundTripper) *Client {
 	if rt == nil {
 		rt = NewTransport()
@@ -43,22 +36,20 @@ func New(base url.URL, rt http.RoundTripper) *Client {
 		base: base,
 		hc: &http.Client{
 			Transport: rt,
-			// A followed redirect would send the request to wherever Dash, or
-			// a process on its stale port, points it. A 3xx is a Failed.
+			// The target would be chosen by Dash or by a process on its stale
+			// port, so a 3xx is a Failed.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
 
-// get sends GET base+path?rawQuery and returns the body of a 200. Any other
-// outcome is classify's *Error, or the caller's context.Canceled as is.
+// get sends GET base+path?rawQuery through do.
 func (c *Client) get(ctx context.Context, op, path, rawQuery string, limit int64) ([]byte, error) {
 	return c.do(ctx, op, url.URL{Scheme: c.base.Scheme, Host: c.base.Host, Path: path, RawQuery: rawQuery}, limit)
 }
 
-// do is the only sender. It sends GET u and returns the body of a 200 that
-// fits in limit bytes. Any other outcome is classify's *Error, or the
-// caller's context.Canceled as is.
+// do is the only sender. It returns the body of a 200 within limit bytes;
+// anything else is a classify *Error, or the caller's context.Canceled as is.
 func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -83,13 +74,10 @@ func (c *Client) do(ctx context.Context, op string, u url.URL, limit int64) ([]b
 	return body, nil
 }
 
-// readBody reads at most limit+1 bytes of resp.Body, so the caller can tell
-// a body over limit. When Content-Length promises a body that fits, the
-// buffer is grown once up front: io.ReadAll would regrow it on the way and
-// allocate about twice the body. The read still stops at limit+1, so a
-// Content-Length that lies small cannot slip a larger body past the limit.
-// An unknown, zero or over-limit length keeps io.ReadAll, which beats an
-// unsized bytes.Buffer.
+// readBody reads at most limit+1 bytes, so the caller can detect a body over
+// limit. A Content-Length that fits presizes the buffer, since io.ReadAll's
+// regrowth allocates about twice the body; a Content-Length that lies small
+// still cannot get more than limit+1 bytes through.
 func readBody(resp *http.Response, limit int64) ([]byte, error) {
 	r := io.LimitReader(resp.Body, limit+1)
 	if resp.ContentLength <= 0 || resp.ContentLength > limit {
@@ -101,9 +89,8 @@ func readBody(resp *http.Response, limit int64) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-// transportError maps an error from sending a request or reading its body.
-// The caller's cancellation comes back as is. A deadline counts as Timeout
-// even when the transport reports it in its own words.
+// transportError maps a send or body-read error. Cancellation is returned as
+// is; a deadline counts as Timeout even when the transport words it otherwise.
 func transportError(ctx context.Context, op string, err error) error {
 	switch ctxErr := ctx.Err(); {
 	case errors.Is(ctxErr, context.Canceled):
@@ -118,10 +105,9 @@ func transportError(ctx context.Context, op string, err error) error {
 const maxExcerpt = 512
 
 // classify is the only place that matches status codes or body text (design
-// §7.2). op is one of health, docsets_list, enable_fts, search and page; it
-// picks the row, because a status means different things per endpoint. Rows
-// naming an op win over general rows. err is a transport error (status 0) or
-// a decode error on a 200.
+// §7.2). op picks the row, as a status means different things per endpoint;
+// op-specific rows win over general ones. err is a transport error (status 0)
+// or a decode error on a 200.
 func classify(op string, status int, body []byte, err error) *Error {
 	if err != nil {
 		return classifyErr(op, status, body, err)
@@ -175,7 +161,6 @@ func classifyErr(op string, status int, body []byte, err error) *Error {
 	return &Error{Kind: Failed, Msg: fmt.Sprintf("Dash %s request%s failed: %s", op, where, causeText), Err: err}
 }
 
-// excerpt returns the first maxExcerpt bytes of body, through Printable.
 func excerpt(body []byte) string {
 	if len(body) > maxExcerpt {
 		body = body[:maxExcerpt]
@@ -185,25 +170,16 @@ func excerpt(body []byte) string {
 
 // Printable makes text from Dash safe to show a human or hand to an agent:
 //   - control runes (C0 and C1, except '\n' and '\t') and bidi controls
-//     become '?', so the text cannot inject terminal escapes or reorder what
-//     the reader sees;
-//   - U+2028 and U+2029 (line and paragraph separators) become ' ';
-//   - every other rune IsUnprintable reports (zero-width and format
-//     characters, Unicode tags, the variation selectors supplement, Hangul
-//     fillers) is deleted, so it cannot hide text from the reader;
-//   - runs of variation selectors and joiners are cut short, so they cannot
-//     encode hidden data: a selector or joiner right after a joiner is
-//     deleted, and so is a selector right after a selector. Selectors here
-//     are U+FE00..U+FE0F, U+034F (combining grapheme joiner) and
-//     U+180B..U+180F (Mongolian free variation selectors); joiners are
-//     U+200C and U+200D. A joiner right after a selector is kept, as RGI
-//     emoji such as ❤️‍🔥 put VS16 before their ZWJ, so at most a selector
-//     and a joiner survive in a row, and emoji and Indic text keep theirs;
+//     become '?', so text cannot inject terminal escapes or reorder itself;
+//   - U+2028 and U+2029 become ' ';
+//   - every other rune IsUnprintable reports is deleted, so it cannot hide text;
+//   - runs of variation selectors and joiners are cut short (see repeats), so
+//     they cannot encode hidden data, while emoji and Indic text keep theirs;
 //   - invalid UTF-8 becomes U+FFFD.
 //
 // Runs are judged on the output, so deleted runes between two selectors do
-// not keep them apart. Everything else, CJK text, emoji and U+3000 included,
-// is kept. When nothing changes, s is returned as is, without allocating.
+// not keep them apart. Everything else, including CJK, emoji and U+3000, is
+// kept. Unchanged input is returned without allocating.
 func Printable(s string) string {
 	i := firstChange(s)
 	if i < 0 {
@@ -214,8 +190,7 @@ func Printable(s string) string {
 	b.WriteString(s[:i])
 	prev, _ := utf8.DecodeLastRuneInString(s[:i]) // last rune written
 	for _, r := range s[i:] {
-		// range yields utf8.RuneError for each invalid byte; WriteRune then
-		// writes U+FFFD.
+		// range yields RuneError per invalid byte; WriteRune writes U+FFFD.
 		switch {
 		case r == '\n', r == '\t':
 		case r == 0x2028, r == 0x2029:
@@ -231,8 +206,7 @@ func Printable(s string) string {
 	return b.String()
 }
 
-// firstChange returns the byte offset of the first rune in s that Printable
-// would change, or -1 if there is none.
+// firstChange returns the offset of the first rune Printable would change, or -1.
 func firstChange(s string) int {
 	var prev rune
 	for i := 0; i < len(s); {
@@ -254,11 +228,10 @@ func firstChange(s string) int {
 	return -1
 }
 
-// repeats reports whether r continues a run that Printable cuts short: a
-// selector or joiner after a joiner, or a selector after a selector. Valid
-// text puts a visible base after a joiner, and at most one selector on a
-// base; only a joiner may follow a selector (❤️‍🔥 is U+2764 U+FE0F U+200D
-// U+1F525).
+// repeats reports whether r continues a run Printable cuts short: a selector
+// or joiner after a joiner, or a selector after a selector. Valid text has a
+// visible base after a joiner and at most one selector per base; only a
+// joiner may follow a selector (❤️‍🔥 is U+2764 U+FE0F U+200D U+1F525).
 func repeats(prev, r rune) bool {
 	switch {
 	case isJoiner(prev):
@@ -269,10 +242,9 @@ func repeats(prev, r rune) bool {
 	return false
 }
 
-// isVariationSelector reports whether r is a variation selector
-// (U+FE00..U+FE0F), the combining grapheme joiner (U+034F) or a Mongolian
-// free variation selector (U+180B..U+180F): invisible marks that only modify
-// the rune before them.
+// isVariationSelector reports whether r is an invisible mark that modifies the
+// rune before it: a variation selector, the combining grapheme joiner or a
+// Mongolian free variation selector.
 func isVariationSelector(r rune) bool {
 	return (r >= 0xfe00 && r <= 0xfe0f) || r == 0x034f || (r >= 0x180b && r <= 0x180f)
 }
@@ -281,11 +253,9 @@ func isJoiner(r rune) bool { return r == 0x200c || r == 0x200d }
 
 // IsUnprintable reports whether r is invisible or control text: a control
 // rune ('\n' and '\t' included), a format character (Cf) other than the
-// joiners U+200C and U+200D, a line or paragraph separator (Zl, Zp), a
-// variation selector from the supplement (U+E0100..U+E01EF), or a Hangul
-// filler (U+115F, U+1160, U+3164, U+FFA0). Such runes can hide content from a
-// human reader, e.g. prompt-injection text smuggled past them to an LLM in
-// Unicode tags, or drive a terminal.
+// joiners, a line or paragraph separator, a supplement variation selector or
+// a Hangul filler. Such runes can drive a terminal or hide text from a human,
+// e.g. prompt injection smuggled to an LLM in Unicode tags.
 func IsUnprintable(r rune) bool {
 	switch {
 	case r < utf8.RuneSelf:
@@ -300,8 +270,7 @@ func IsUnprintable(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
 }
 
-// isBidiControl reports whether r is an explicit bidi formatting character:
-// the embeddings and overrides, the isolates, and the three marks.
+// isBidiControl reports whether r is a bidi embedding, override, isolate or mark.
 func isBidiControl(r rune) bool {
 	switch {
 	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:

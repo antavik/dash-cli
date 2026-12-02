@@ -16,12 +16,10 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// Every action here runs with cfg.APIURL pointing at a dashapitest server,
-// so no test starts discovery or reaches the real Runner. load_urls are
-// built from the fake's own address only.
+// cfg.APIURL always points at a dashapitest server, so no test starts discovery.
+// load_urls use only the fake's own address.
 
-// runCommand parses args with the registered page command, as main does
-// after the command name, and runs the action against apiURL in format.
+// runCommand runs args as main does, against apiURL in format.
 func runCommand(t *testing.T, args []string, format, apiURL string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -41,8 +39,7 @@ func runCommand(t *testing.T, args []string, format, apiURL string) (string, err
 	return out.String(), err
 }
 
-// emitted is what cmd.Emit writes for out and err in format, a -format
-// value.
+// emitted is what cmd.Emit writes for out and err with -format format.
 func emitted(t *testing.T, format string, out any, err error) string {
 	t.Helper()
 	f, _, perr := render.ParseFormat(format)
@@ -54,8 +51,6 @@ func emitted(t *testing.T, format string, out any, err error) string {
 	return b.String()
 }
 
-// newService is a Service on the fake at apiURL, built directly, to compute
-// what the command should print.
 func newService(t *testing.T, apiURL string) *dash.Service {
 	t.Helper()
 	svc, err := dash.New(dash.Options{BaseURL: apiURL, OpTimeout: 5 * time.Second, Runner: dash.UnsupportedRunner{}})
@@ -68,8 +63,7 @@ func newService(t *testing.T, apiURL string) *dash.Service {
 // bigPath is the fake's generated page of about 120 KB.
 const bigPath = "/Dash/big/page.html"
 
-// TestPage checks page emits LoadPage(url, offset), with offset 0 when
-// -offset is absent, in the chosen format.
+// TestPage checks page emits LoadPage(url, offset), offset 0 by default.
 func TestPage(t *testing.T) {
 	tests := []struct {
 		name   string

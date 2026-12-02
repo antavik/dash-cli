@@ -6,13 +6,10 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// errorBlock renders err as the error block: "**Error:** <Msg>" and, when
-// there is a hint, "**Hint:** <Hint>" on the next line. Msg and Hint keep
-// their backticks, which are inline code, but their line breaks collapse
-// (oneLine): Msg can carry a response-body excerpt from whatever process
-// holds the port, and a newline in it must not start a fake Hint line or a
-// Markdown block of its own. An error that is not a *dashapi.Error renders
-// its Error() text the same way.
+// errorBlock renders "**Error:** <Msg>" and, with a hint, "**Hint:** <Hint>"
+// on the next line. Line breaks collapse because Msg can carry a response
+// body from whatever process holds the port, and a newline must not forge a
+// Hint line or start a Markdown block.
 func errorBlock(err error) string {
 	var de *dashapi.Error
 	if !errors.As(err, &de) {
@@ -25,9 +22,8 @@ func errorBlock(err error) string {
 	return s
 }
 
-// errorText renders text as the one-line "**Error:** <text>". It also
-// renders an Out value's Error field, already Msg plus Hint, when Markdown
-// gets no error value to split it by.
+// errorText renders the one-line "**Error:** <text>". It also renders an Out
+// value's Error field (Msg and Hint already joined) when Markdown gets no err.
 func errorText(text string) string {
 	return "**Error:** " + oneLine(text)
 }

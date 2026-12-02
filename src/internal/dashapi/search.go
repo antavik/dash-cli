@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// SearchQuery holds the parameters of GET /search.
 type SearchQuery struct {
 	Query             string
 	DocsetIdentifiers string
@@ -18,8 +17,6 @@ type SearchQuery struct {
 	MaxResults        int
 }
 
-// SearchResult is one search hit. Field order and JSON keys follow
-// SearchResult in the Python server.
 type SearchResult struct {
 	Name        string  `json:"name"`
 	Type        string  `json:"type"`
@@ -31,17 +28,14 @@ type SearchResult struct {
 	Tags        *string `json:"tags"`
 }
 
-// SearchResponse is the decoded body of GET /search. Message is Dash's
-// top-level message, if any.
 type SearchResponse struct {
 	Results []SearchResult
 	Message *string
 }
 
-// Search runs q. DocsetIdentifiers goes out verbatim. Dash's "no results"
-// entries ({}) are dropped, then at most q.MaxResults results are kept: Dash
-// sends up to max_results+1. Every text field, load_url included, and the
-// message go through Printable.
+// Search runs q, sending DocsetIdentifiers verbatim. Dash's "no results"
+// entries ({}) are dropped, then at most q.MaxResults kept, as Dash sends up
+// to max_results+1. All text, load_url and message included, goes through Printable.
 func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResponse, error) {
 	query := url.Values{
 		"query":              {q.Query},
@@ -60,12 +54,9 @@ func (c *Client) Search(ctx context.Context, q SearchQuery) (SearchResponse, err
 	return resp, nil
 }
 
-// decodeSearch decodes a /search body. Empty entries are dropped on the raw
-// JSON, before decoding into SearchResult, so an entry that only lacks the
-// known keys is not mistaken for one. isEmptyEntry scans the bytes instead
-// of probing each entry with a map decode, so every kept entry is decoded
-// once, straight into SearchResult, and sanitized in place. At most limit
-// results are kept.
+// decodeSearch decodes a /search body, keeping at most limit results. Empty
+// entries are detected on the raw JSON, so an entry that only lacks the known
+// keys is not mistaken for one, and each kept entry is decoded only once.
 func decodeSearch(body []byte, limit int) (SearchResponse, error) {
 	var res struct {
 		Results []json.RawMessage `json:"results"`
@@ -87,11 +78,9 @@ func decodeSearch(body []byte, limit int) (SearchResponse, error) {
 			return SearchResponse{}, err
 		}
 		r.Name, r.Type = Printable(r.Name), Printable(r.Type)
-		// Agents single-quote a load_url in a shell (see SKILL.md), so it
-		// must not hold a '. Encoding it as %27 loads the same page:
-		// Client.Page rebuilds the URL from its decoded Path, so Go sends a
-		// ' in the path as %27 either way, and page.ParseFragment
-		// percent-decodes the fragment. Other fields keep their '.
+		// Agents single-quote load_urls in a shell (SKILL.md). %27 loads the
+		// same page: Client.Page sends a path ' as %27 anyway, and
+		// page.ParseFragment percent-decodes the fragment.
 		r.LoadURL = strings.ReplaceAll(Printable(r.LoadURL), "'", "%27")
 		r.Platform, r.Docset = printablePtr(r.Platform), printablePtr(r.Docset)
 		r.Description, r.Language, r.Tags = printablePtr(r.Description), printablePtr(r.Language), printablePtr(r.Tags)
@@ -100,9 +89,8 @@ func decodeSearch(body []byte, limit int) (SearchResponse, error) {
 	return SearchResponse{Results: results, Message: printablePtr(res.Message)}, nil
 }
 
-// isEmptyEntry reports whether raw is Dash's "no results" entry: null, or an
-// object with no members, with any JSON whitespace around or inside it. It
-// scans the bytes so that skipping such an entry does not cost a map decode.
+// isEmptyEntry reports whether raw is Dash's "no results" entry: null or {},
+// with any JSON whitespace. Scanning bytes avoids a map decode per entry.
 func isEmptyEntry(raw json.RawMessage) bool {
 	b := bytes.Trim(raw, jsonSpace)
 	if string(b) == "null" {
@@ -114,5 +102,5 @@ func isEmptyEntry(raw json.RawMessage) bool {
 	return len(bytes.Trim(b[1:len(b)-1], jsonSpace)) == 0
 }
 
-// jsonSpace holds the four whitespace bytes JSON allows between tokens.
+// jsonSpace is the whitespace JSON allows between tokens.
 const jsonSpace = " \t\n\r"

@@ -21,14 +21,11 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// Every action here runs with cfg.APIURL pointing at a dashapitest server,
-// so no test starts discovery or reaches the real Runner.
+// cfg.APIURL always points at a dashapitest server, so no test starts discovery.
 
-// waitFor bounds every wait on the server, so a hung session fails the test
-// instead of the test binary's timeout.
+// waitFor bounds each wait, so a hung session fails the test, not the binary.
 const waitFor = 5 * time.Second
 
-// syncBuffer is a bytes.Buffer safe for one writer goroutine and a reader.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -46,8 +43,6 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// parseMCP parses args with the registered mcp command, as main does after
-// the command name.
 func parseMCP(t *testing.T, args []string) (cmd.Action, error) {
 	t.Helper()
 	c, ok := cmd.Lookup("mcp")
@@ -59,8 +54,7 @@ func parseMCP(t *testing.T, args []string) (cmd.Action, error) {
 	return c.Parse(fs, args)
 }
 
-// session is one "dash-cli mcp" action running over io.Pipes, with an MCP
-// client on the other ends.
+// session is a running "dash-cli mcp" action with an MCP client over io.Pipes.
 type session struct {
 	cs     *sdk.ClientSession
 	stdinW *io.PipeWriter // the client's end of the action's stdio.In
@@ -71,10 +65,9 @@ type session struct {
 	cancel func()         // cancels the action's context
 }
 
-// startMCP parses and starts the mcp action with cfg, then connects a client
-// to it. The action's stdout is recorded before it reaches the client:
-// io.MultiWriter writes to the buffer first, so every byte is kept, and once
-// the client closes its end the pipe write fails instead of blocking.
+// startMCP starts the mcp action with cfg and connects a client. stdout goes
+// to the buffer before the pipe, so every byte is kept, and once the client
+// closes its end the pipe write fails instead of blocking.
 func startMCP(t *testing.T, cfg config.Config) *session {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -126,7 +119,6 @@ func startMCP(t *testing.T, cfg config.Config) *session {
 	return s
 }
 
-// wait waits for the action to return and returns its error.
 func (s *session) wait(t *testing.T) error {
 	t.Helper()
 	select {
@@ -138,8 +130,7 @@ func (s *session) wait(t *testing.T) error {
 	}
 }
 
-// closeAndWait closes the client session, which closes the action's stdin,
-// and returns the action's error.
+// closeAndWait closes the client session, and with it the action's stdin.
 func (s *session) closeAndWait(t *testing.T) error {
 	t.Helper()
 	if err := s.cs.Close(); err != nil {
@@ -148,8 +139,6 @@ func (s *session) closeAndWait(t *testing.T) error {
 	return s.wait(t)
 }
 
-// callText calls tool with no arguments and returns its one text block. It
-// fails the test unless the call succeeds.
 func callText(t *testing.T, cs *sdk.ClientSession, tool string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
@@ -171,8 +160,6 @@ func callText(t *testing.T, cs *sdk.ClientSession, tool string) string {
 	return text.Text
 }
 
-// newService is a Service on the fake at apiURL, built directly, to compute
-// what a tool should return.
 func newService(t *testing.T, apiURL string) *dash.Service {
 	t.Helper()
 	svc, err := dash.New(dash.Options{BaseURL: apiURL, OpTimeout: waitFor, Runner: dash.UnsupportedRunner{}})
@@ -207,9 +194,8 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestMCPServes checks the action serves the Service over stdin and stdout:
-// serverInfo.version is cfg.Version, the text block follows -format, and the
-// action returns nil when the client closes the session.
+// TestMCPServes checks serverInfo.version is cfg.Version, the text block
+// follows -format, and the action returns nil when the client closes.
 func TestMCPServes(t *testing.T) {
 	tests := []struct {
 		format string
@@ -249,9 +235,8 @@ func TestMCPServes(t *testing.T) {
 	}
 }
 
-// TestMCPReadOnly checks the action passes the hint through to tools/list.
-// It runs the less obvious row: -api-url set overrides -auto-setup, so the
-// read tools stay read-only. TestServerConfig covers the whole truth table.
+// TestMCPReadOnly checks the hint reaches tools/list, using the less obvious
+// row: -api-url overrides -auto-setup. TestServerConfig covers the rest.
 func TestMCPReadOnly(t *testing.T) {
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
 	cfg := config.Config{Format: "json", Timeout: waitFor, APIURL: srv.URL, AutoSetup: true}
@@ -284,8 +269,7 @@ func TestMCPReadOnly(t *testing.T) {
 	}
 }
 
-// TestMCPOutlivesTimeout checks -timeout bounds each operation, not the
-// session: with -timeout 100ms, two calls 300 ms apart both succeed.
+// TestMCPOutlivesTimeout checks two calls 300 ms apart succeed with -timeout 100ms.
 func TestMCPOutlivesTimeout(t *testing.T) {
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
 	cfg := config.Config{Format: "json", Timeout: 100 * time.Millisecond, APIURL: srv.URL}
@@ -305,11 +289,9 @@ func TestMCPOutlivesTimeout(t *testing.T) {
 	}
 }
 
-// TestServerConfig checks the mcpserver.Config the action builds from the
-// flags: the read tools are read-only unless discovery may write Dash's
-// preferences (no -api-url and -auto-setup given), serverInfo.version is
-// cfg.Version, the default format is the parsed -format, and handler panics
-// are logged to stderr.
+// TestServerConfig checks the read tools are read-only unless discovery may
+// write Dash's preferences (-auto-setup and no -api-url), serverInfo.version,
+// the default format, and that handler panics are logged to stderr.
 func TestServerConfig(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -317,8 +299,7 @@ func TestServerConfig(t *testing.T) {
 		autoSetup    bool
 		wantReadOnly bool
 	}{
-		// No flags: auto-setup is opt-in, so discovery never writes and the
-		// read tools are read-only.
+		// Auto-setup is opt-in, so by default the read tools are read-only.
 		{name: "discovery without setup (default)", apiURL: "", autoSetup: false, wantReadOnly: true},
 		{name: "discovery with setup", apiURL: "", autoSetup: true, wantReadOnly: false},
 		{name: "api-url", apiURL: "http://127.0.0.1:1", autoSetup: false, wantReadOnly: true},
@@ -358,8 +339,8 @@ func TestServerConfig(t *testing.T) {
 	}
 }
 
-// TestMCPCanceled checks a cancelled context, as on SIGINT or SIGTERM, ends
-// the session with context.Canceled, not nil, so main exits 130.
+// TestMCPCanceled checks a cancel (SIGINT, SIGTERM) returns context.Canceled,
+// not nil, so main exits 130.
 func TestMCPCanceled(t *testing.T) {
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
 	s := startMCP(t, config.Config{Format: "json", Timeout: waitFor, APIURL: srv.URL})
@@ -372,8 +353,7 @@ func TestMCPCanceled(t *testing.T) {
 	_ = s.cs.Close()
 }
 
-// TestMCPStdinEOF checks the action returns nil when the client closes
-// stdin, here without closing its session first.
+// TestMCPStdinEOF checks closing stdin without closing the session returns nil.
 func TestMCPStdinEOF(t *testing.T) {
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
 	s := startMCP(t, config.Config{Format: "json", Timeout: waitFor, APIURL: srv.URL})
@@ -421,9 +401,8 @@ func TestMCPStdoutHygiene(t *testing.T) {
 	}
 }
 
-// TestMCPBadConfig checks a bad global flag is a usage error at startup:
-// the action returns an error wrapping cmd.ErrUsage and writes nothing to
-// stdout, so the client reports the failed start.
+// TestMCPBadConfig checks a bad global flag fails startup with cmd.ErrUsage
+// and writes nothing to stdout, so the client reports the failed start.
 func TestMCPBadConfig(t *testing.T) {
 	srv := dashapitest.NewServer(t, dashapitest.DefaultHandlers())
 	tests := []struct {

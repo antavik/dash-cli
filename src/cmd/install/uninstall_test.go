@@ -18,18 +18,15 @@ import (
 	inst "github.com/antavik/dash-cli/src/internal/install"
 )
 
-// uninstallQuestion is the prompt uninstall prints before removing anything.
 const uninstallQuestion = "Remove from all found agents? [Y/n or numbers, e.g. 1,2]: "
 
-// restartFooter is printed by install and uninstall when at least one
-// selected agent succeeded.
+// restartFooter is printed when at least one selected agent succeeded.
 const restartFooter = "Restart running agent sessions, and open Claude Desktop again if you quit it, to load the changes."
 
 // claudeWithServer is a .claude.json holding a user-scope dash-api server.
 const claudeWithServer = `{"mcpServers":{"dash-api":{"type":"stdio","command":"/opt/homebrew/bin/dash-cli","args":["mcp"]},"other":{"command":"x"}}}`
 
-// opencodeWithServer is an opencode.json holding dash-api (v2 shape) and
-// another server that must survive.
+// opencodeWithServer holds dash-api (v2 shape) and a server that must survive.
 const opencodeWithServer = `{"mcp":{"servers":{"dash-api":{"type":"local","command":["/opt/homebrew/bin/dash-cli","mcp"]},"other":{"type":"local","command":["x"]}}}}`
 
 // useUninstall points newEnv at f and makes exePath fail the test: uninstall
@@ -45,8 +42,6 @@ func useUninstall(t *testing.T, f *fake) {
 	}
 }
 
-// parseUninstall parses args with the registered uninstall command, as main
-// does after the command name.
 func parseUninstall(t *testing.T, args []string) (cmd.Action, error) {
 	t.Helper()
 	c, ok := cmd.Lookup("uninstall")
@@ -58,8 +53,6 @@ func parseUninstall(t *testing.T, args []string) (cmd.Action, error) {
 	return c.Parse(fs, args)
 }
 
-// runUninstall parses args and runs the action with cfg and stdin in,
-// returning what it wrote to stdout.
 func runUninstall(t *testing.T, args []string, cfg config.Config, in io.Reader) (string, error) {
 	t.Helper()
 	action, err := parseUninstall(t, args)
@@ -83,8 +76,7 @@ func (f *fake) opencodeJSONC() string {
 	return filepath.Join(f.home, ".config", "opencode", "opencode.jsonc")
 }
 
-// mcpRemoves returns the argv of each "mcp remove" call made with the named
-// agent binary.
+// mcpRemoves returns the argv of each "mcp remove" call made with bin.
 func (f *fake) mcpRemoves(bin string) [][]string {
 	var removes [][]string
 	for _, c := range f.calls() {
@@ -95,7 +87,6 @@ func (f *fake) mcpRemoves(bin string) [][]string {
 	return removes
 }
 
-// writeFile creates path, and its directories, holding content.
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -106,7 +97,6 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// readFile returns the content of path, failing the test if it can't.
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path) //nolint:gosec // G304: path is under the test's temp home.
@@ -128,8 +118,7 @@ func exists(t *testing.T, path string) bool {
 	return true
 }
 
-// opencodeServers returns the server names under mcp.servers in the plain
-// JSON opencode config at path.
+// opencodeServers returns the names under mcp.servers in the opencode.json at path.
 func opencodeServers(t *testing.T, path string) []string {
 	t.Helper()
 	var cfg struct {
@@ -148,16 +137,14 @@ func opencodeServers(t *testing.T, path string) []string {
 	return names
 }
 
-// seedClaude gives f's home a Claude Code install: the dash-api server in
-// .claude.json and the skill.
+// seedClaude gives f's home the dash-api server in .claude.json and the skill.
 func seedClaude(t *testing.T, f *fake) {
 	t.Helper()
 	writeFile(t, f.claudeJSON(), claudeWithServer)
 	writeFile(t, f.claudeSkill(), "skill")
 }
 
-// seedOpencode gives f's home an opencode install: the dash-api server in
-// opencode.json and the skill.
+// seedOpencode gives f's home the dash-api server in opencode.json and the skill.
 func seedOpencode(t *testing.T, f *fake) {
 	t.Helper()
 	writeFile(t, f.opencodeJSON(), opencodeWithServer)
@@ -191,9 +178,8 @@ func TestUninstallParse(t *testing.T) {
 	}
 }
 
-// TestUninstallYesRemovesFromAll checks -y never reads stdin and removes the
-// MCP server and the skill from every found agent: Claude Code through
-// "claude mcp remove -s user dash-api", opencode by editing its config.
+// TestUninstallYesRemovesFromAll checks Claude Code is cleaned through
+// "claude mcp remove -s user dash-api" and opencode by editing its config.
 func TestUninstallYesRemovesFromAll(t *testing.T) {
 	f := newFake(t, "claude", "opencode")
 	seedClaude(t, f)
@@ -257,8 +243,7 @@ func TestUninstallYesRemovesFromAll(t *testing.T) {
 	}
 }
 
-// TestUninstallAnswers runs the prompt with both agents installed and checks
-// which agents each answer removes from.
+// TestUninstallAnswers checks which agents each answer removes from.
 func TestUninstallAnswers(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -469,8 +454,7 @@ func TestUninstallResultLines(t *testing.T) {
 }
 
 // TestUninstallNoMCPNote checks an opencode too old for install's MCP server
-// gets no "(MCP needs opencode v2 …)" note in the list, and its config entry
-// is still removed.
+// gets no "MCP needs opencode v2" note, and its config entry is still removed.
 func TestUninstallNoMCPNote(t *testing.T) {
 	f := newFake(t, "claude", "opencode")
 	f.version = "1.0.5"
@@ -493,9 +477,8 @@ func TestUninstallNoMCPNote(t *testing.T) {
 	}
 }
 
-// TestUninstallClaudeDesktop checks -y with Claude Desktop found lists it
-// with its notes, removes dash-api from its config file while keeping the
-// rest, leaves the skill alone and prints the restart footer.
+// TestUninstallClaudeDesktop checks dash-api is removed from Claude Desktop's
+// config file, keeping the rest, and the skill is left alone.
 func TestUninstallClaudeDesktop(t *testing.T) {
 	const before = `{"globalShortcut":"","mcpServers":{"dash-api":{"command":"/opt/homebrew/bin/dash-cli","args":["mcp"]},"other":{"command":"x"}}}`
 	f := newFake(t)
@@ -589,9 +572,8 @@ func TestUninstallBadTimeout(t *testing.T) {
 	}
 }
 
-// TestUninstallForeignEntryKept checks a dash-api entry dash-cli did not add
-// is left in place and reported as such, for each agent, without failing the
-// action.
+// TestUninstallForeignEntryKept checks a dash-api entry dash-cli did not add is
+// left in place and reported, for each agent, without failing the action.
 func TestUninstallForeignEntryKept(t *testing.T) {
 	const (
 		claudeForeign   = `{"mcpServers":{"dash-api":{"type":"stdio","command":"uvx","args":["dash-mcp-server"]}}}`

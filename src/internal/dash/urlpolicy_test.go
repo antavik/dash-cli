@@ -405,10 +405,9 @@ func FuzzCheck(f *testing.F) {
 	})
 }
 
-// assertPolicyError fails unless err is the one rejection Check returns: a
-// *dashapi.Error with InvalidInput, the use-a-search-URL hint, and a message
-// that is already Printable-clean, since any URL in it comes from the agent
-// (design §10.2: every URL in an error message goes through Printable).
+// assertPolicyError fails unless err is Check's one rejection: a *dashapi.Error
+// with InvalidInput, the use-a-search-URL hint, and a Printable-clean message,
+// since any URL in it comes from the agent (design §10.2).
 func assertPolicyError(t *testing.T, err error) {
 	t.Helper()
 	var de *dashapi.Error
@@ -491,10 +490,9 @@ func removeDotSegments(p string) string {
 // rune dashapi.IsUnprintable reports (audit A-102, N2).
 const unprintableMsg = "invalid load_url: path must not contain control or invisible characters."
 
-// unprintablePathCases are load_urls whose decoded path holds a control or
-// invisible rune, percent-encoded or raw where url.Parse lets it through.
-// Each is otherwise a legal page URL under /Dash/, so only the new rule can
-// refuse it.
+// unprintablePathCases are otherwise-legal /Dash/ page URLs whose decoded path
+// holds a control or invisible rune, percent-encoded or raw where url.Parse
+// allows it, so only the unprintable rule can refuse them.
 var unprintablePathCases = []struct {
 	name string
 	raw  string
@@ -515,8 +513,6 @@ var unprintablePathCases = []struct {
 	{"raw RLO deep in path", "http://[::1]:50810/Dash/abc/index\u202Elmth.html"},
 }
 
-// TestCheckRejectsUnprintablePath checks that checkPath refuses a decoded
-// path with any rune dashapi.IsUnprintable reports, with the fixed message.
 func TestCheckRejectsUnprintablePath(t *testing.T) {
 	for _, tt := range unprintablePathCases {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,5 +1,3 @@
-// Package skill implements "dash-cli skill": print the agent skill
-// (SKILL.md) embedded in the binary.
 package skill
 
 import (
@@ -29,8 +27,6 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	if a.Sub != "" {
 		return nil, errors.New("skill takes no arguments")
 	}
-	// No Service: printing the skill needs neither Dash nor valid global
-	// flags.
 	return func(_ context.Context, _ config.Config, stdio cmd.IO) error {
 		_, err := io.WriteString(stdio.Out, skills.SKILL)
 		return err

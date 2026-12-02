@@ -52,7 +52,7 @@ func TestMarkdownPageTruncatedFooter(t *testing.T) {
 		{"offset 50000", samplePageContent, tInt(50000), "_Truncated. next_offset: 50000._"},
 		{"content without final newline", "chunk ends mid-sentence", tInt(23), "_Truncated. next_offset: 23._"},
 		{"hostile content", hostilePageContent, tInt(123456), "_Truncated. next_offset: 123456._"},
-		// Truncated with no next offset: the footer has no offset to name.
+		// Without next_offset the footer names no offset.
 		{"no next offset", samplePageContent, nil, "_Truncated._"},
 		{"no next offset, content without final newline", "chunk ends mid-sentence", nil, "_Truncated._"},
 	}

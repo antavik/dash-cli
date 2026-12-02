@@ -27,8 +27,7 @@ const (
 	openSetapp   = "open -g -j -b com.kapeli.dash-setapp"
 )
 
-// pollInterval and pollLimit are the discovery poll's period and length
-// (design §6.1).
+// pollInterval and pollLimit are the discovery poll's period and length (§6.1).
 const (
 	pollInterval = 200 * time.Millisecond
 	pollLimit    = 15 * time.Second
@@ -74,9 +73,8 @@ func (f *fakeDash) startDashOn(t *testing.T, key string, delay time.Duration) {
 	})
 }
 
-// setappInstalled returns the path of a Setapp Dash app that exists, in a
-// temporary directory, for Options.SetappApps: Setapp Dash counts as
-// installed when os.Stat of one of the paths succeeds.
+// setappInstalled returns the path of an existing Setapp Dash app in a temp
+// dir. Setapp Dash counts as installed when any SetappApps path exists.
 func setappInstalled(t *testing.T) string {
 	t.Helper()
 	app := filepath.Join(t.TempDir(), "Setapp", "Dash.app")
@@ -93,8 +91,7 @@ func setappMissing(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "Setapp", "Dash.app")
 }
 
-// setappApps returns the Options.SetappApps of a test: one existing app
-// when installed, else nil.
+// setappApps returns one existing app path when installed, else nil.
 func setappApps(t *testing.T, installed bool) []string {
 	t.Helper()
 	if installed {
@@ -132,8 +129,7 @@ func scriptKeyMissing(r *FakeRunner) {
 	r.Script(readSetapp, missingKeyOut, errExit1)
 }
 
-// scriptPrefsDisabled makes both defaults reads report a missing key and
-// both writes succeed.
+// scriptPrefsDisabled reports both prefs missing and lets both writes succeed.
 func scriptPrefsDisabled(r *FakeRunner) {
 	scriptKeyMissing(r)
 	r.Script(writeDashdoc, "", nil)
@@ -160,7 +156,6 @@ func countRequests(f *fakeDash, path string) int {
 	return countSince(f, 0, path)
 }
 
-// countOf counts the elements of s equal to v.
 func countOf(s []string, v string) int {
 	n := 0
 	for _, e := range s {
@@ -220,13 +215,12 @@ func TestDiscoveryCycleStarts(t *testing.T) {
 	}
 }
 
-// TestDefaultsReadParsing checks setup with AutoSetup on (design §6.1,
-// v7.5): the pref of com.kapeli.dashdoc, then of com.kapeli.dash-setapp only
-// when Setapp Dash is installed, is read for every bundle, with no stop at
-// the first enabled one; then YES is written, in the same order, to each
-// bundle whose read is not enabled. Without Setapp Dash, no
-// com.kapeli.dash-setapp call of any kind runs, so a stale Setapp entry can
-// neither hide an off pref nor be written.
+// TestDefaultsReadParsing checks setup with AutoSetup on (design §6.1, v7.5):
+// every bundle's pref is read (com.kapeli.dash-setapp only when Setapp Dash is
+// installed), with no stop at the first enabled one, then YES is written in
+// the same order to each bundle not enabled. Without Setapp Dash no
+// dash-setapp call runs, so a stale Setapp entry can neither hide an off pref
+// nor be written.
 func TestDefaultsReadParsing(t *testing.T) {
 	type read struct {
 		out string
@@ -270,8 +264,7 @@ func TestDefaultsReadParsing(t *testing.T) {
 		{"Setapp exit 1 with enabling output", read{"1\n", nil}, read{"1\n", errExit1}, installed, []string{readDashdoc, readSetapp, writeSetapp}},
 		{"unknown value", read{"maybe\n", nil}, missing, installed, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
 
-		// Setapp Dash not installed: only com.kapeli.dashdoc is read and
-		// written.
+		// Setapp Dash not installed: only com.kapeli.dashdoc is read and written.
 		{"YES, Setapp not installed", read{"YES\n", nil}, missing, nil, []string{readDashdoc}},
 		{"0, Setapp not installed", read{"0\n", nil}, missing, nil, []string{readDashdoc, writeDashdoc}},
 		{"missing key, Setapp not installed", missing, missing, nil, []string{readDashdoc, writeDashdoc}},
@@ -283,9 +276,8 @@ func TestDefaultsReadParsing(t *testing.T) {
 		// ~/Applications/Setapp, the second path, while the first is absent.
 		{"missing key, only the second Setapp app path exists", missing, missing, secondOnly, []string{readDashdoc, readSetapp, writeDashdoc, writeSetapp}},
 		{"YES, Setapp pref 0, only the second Setapp app path exists", read{"YES\n", nil}, read{"0\n", nil}, secondOnly, []string{readDashdoc, readSetapp, writeSetapp}},
-		// T4.3 b2: a stale com.kapeli.dash-setapp YES left on a Mac without
-		// Setapp Dash must not count as enabled, and is neither read nor
-		// written.
+		// T4.3 b2: a stale dash-setapp YES on a Mac without Setapp Dash must
+		// not count as enabled, and is neither read nor written.
 		{"stale Setapp YES, Setapp not installed", read{"0\n", nil}, read{"YES\n", nil}, nil, []string{readDashdoc, writeDashdoc}},
 		{"missing key, stale Setapp YES, Setapp not installed", missing, read{"YES\n", nil}, nil, []string{readDashdoc, writeDashdoc}},
 	}
@@ -390,9 +382,8 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 			wantCalls: []string{readDashdoc, readSetapp, openDashdoc},
 		},
 		{
-			// Launch is Python's fallback whatever setup found: the Setapp
-			// bundle is opened after a failed dashdoc open even when no
-			// SetappApps path exists.
+			// As in Python, a failed dashdoc open falls back to the Setapp
+			// bundle whatever setup found, even with no SetappApps path.
 			name: "Setapp Dash not installed, the launch still falls back to its bundle",
 			script: func(r *FakeRunner) {
 				r.Script(readDashdoc, "1\n", nil)
@@ -424,12 +415,10 @@ func TestDiscoverySetupAndLaunch(t *testing.T) {
 }
 
 func TestDiscoveryOptOuts(t *testing.T) {
-	// Design §6.1 (v7.5): without AutoSetup no defaults call runs, read or
-	// write, whatever the prefs hold and whether Setapp Dash is installed.
-	// An API that is off in Dash's settings is not detected; the cycle
-	// launches as usual (the T4.4a fast-fail is gone). The prefs are
-	// scripted off and open brings Dash up, so a read that decided anything,
-	// or a write, would show.
+	// Design §6.1 (v7.5): without AutoSetup no defaults call runs, whatever the
+	// prefs hold or whether Setapp Dash is installed, so an API that is off goes
+	// undetected and the cycle just launches. The prefs are scripted off and open
+	// brings Dash up, so a read that decided anything, or a write, would show.
 	t.Run("AutoSetup off runs no defaults", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFakeDash(t, nil)
@@ -532,10 +521,9 @@ func TestDiscoveryLogs(t *testing.T) {
 	}
 }
 
-// TestDiscoveryPollLogs checks the poll's logs (plan T4.4c): one Debug step
-// poll_start when it starts and one Debug step poll with its result; the
-// probes inside the poll log nothing, while the failed probes before the
-// cycle still log their step.
+// TestDiscoveryPollLogs checks the poll's Debug steps (plan T4.4c): poll_start,
+// then poll with its result. Probes inside the poll log nothing; failed probes
+// before the cycle still log their step.
 func TestDiscoveryPollLogs(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -585,8 +573,7 @@ func TestDiscoveryPollLogs(t *testing.T) {
 					t.Fatalf("discovery steps = %q, want poll_start immediately followed by poll", names)
 				}
 				end := start + 1
-				// The probes before the cycle found no Dash on statusPort
-				// and still log it.
+				// The probes before the cycle still log their failure.
 				if !slices.Contains(names[:start], "health") {
 					t.Errorf("discovery steps before poll_start = %q, want the failed probe's health step", names[:start])
 				}
@@ -836,8 +823,7 @@ func TestDiscoveryPollRunsOut(t *testing.T) {
 		up        bool
 		autoSetup bool
 		wantCalls []string
-		// wantMsg: with AutoSetup off the message adds the advice to
-		// enable the API or rerun with -auto-setup.
+		// wantMsg: with AutoSetup off it adds the -auto-setup advice.
 		wantMsg string
 	}{
 		{"Dash never answers", nil, false, false, []string{openDashdoc}, wantPollOffMsg},

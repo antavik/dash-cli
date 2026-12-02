@@ -1,8 +1,7 @@
 name: PR title
 
-# PRs are squash-merged with the PR title as the commit subject, and the
-# release workflow picks the next version from those subjects, so the title
-# must be a Conventional Commit. "edited" reruns the check after a retitle.
+# The title becomes the squash-commit subject that release.yml versions from,
+# so it must be a Conventional Commit. "edited" rechecks it after a retitle.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -15,8 +14,7 @@ jobs:
     steps:
       - name: Check the title is a Conventional Commit
         env:
-          # Passed through env, never interpolated into the script: the
-          # title is attacker-controlled text.
+          # Via env, never interpolated: the title is attacker-controlled.
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail

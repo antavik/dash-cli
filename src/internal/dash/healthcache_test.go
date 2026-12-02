@@ -17,8 +17,7 @@ import (
 )
 
 // healthTTL is how long a passed health check lets the probe skip the next
-// one on the same port (design §5.2, §6.2). The check is skipped only when
-// it is less than healthTTL old.
+// one on the same port (design §5.2, §6.2); a skip needs age < healthTTL.
 const healthTTL = 60 * time.Second
 
 // opFn is the fn an operation passes to withDash.
@@ -71,9 +70,8 @@ func warmService(t *testing.T, f *fakeDash, opts Options) *Service {
 	return s
 }
 
-// launchingOptions are discovery Options for a Dash up on statusPort, with
-// AutoLaunch on and open scripted to succeed, so a needless discovery cycle
-// would show in the Runner calls.
+// launchingOptions are discovery Options for Dash up on statusPort with
+// AutoLaunch on and open scripted, so a needless cycle shows in Runner calls.
 func (f *fakeDash) launchingOptions(t *testing.T) Options {
 	t.Helper()
 	opts := f.discoveryOptions(statusFileOnPort(t, f))
@@ -88,9 +86,8 @@ func pageURL(port int, path string) url.URL {
 	return url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Path: path}
 }
 
-// TestHealthCacheWindow checks that the probe skips GET /health when the
-// same port passed it less than 60s ago, and that only a real check, never
-// a skip, refreshes the entry.
+// TestHealthCacheWindow checks that GET /health is skipped within 60s of a
+// pass on the same port, and that only a real check refreshes the entry.
 func TestHealthCacheWindow(t *testing.T) {
 	tests := []struct {
 		name string
@@ -187,8 +184,6 @@ func TestHealthCacheNewPortChecked(t *testing.T) {
 	})
 }
 
-// TestHealthCacheFilledByPoll checks that the health check that ends the
-// discovery poll fills the cache.
 func TestHealthCacheFilledByPoll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -215,10 +210,9 @@ func TestHealthCacheFilledByPoll(t *testing.T) {
 	})
 }
 
-// TestFailedRequestClearsEntry checks that any request that fails after a
-// skipped check clears the entry, page requests included, so the next call
-// checks health again. None of these failures is Unavailable, so none
-// re-runs the operation.
+// TestFailedRequestClearsEntry checks that any request failing after a skipped
+// check, page requests included, clears the entry. None of these failures is
+// Unavailable, so none re-runs the operation.
 func TestFailedRequestClearsEntry(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -315,16 +309,14 @@ func TestHealthFailureClearsEntry(t *testing.T) {
 		if got := since(f, mark); !slices.Equal(got, want) {
 			t.Errorf("call back on the cached port sent %+v, want %+v", got, want)
 		}
-		// AutoSetup and AutoLaunch are off: neither call ran a command, not
-		// even a defaults read.
+		// AutoSetup and AutoLaunch are off, so not even a defaults read ran.
 		requireNoRunnerCalls(t, f.runner)
 	})
 }
 
-// TestStaleSkipRerun checks the one re-run: health is cached, then Dash
-// quits. The request's Unavailable clears the entry and the operation runs
-// once more from the probe, which does a real health check, finds no Dash,
-// and runs the discovery cycle; Dash comes back through FakeRunner.
+// TestStaleSkipRerun covers the one re-run: health is cached, then Dash quits.
+// The request's Unavailable clears the entry and the operation re-runs from
+// the probe, which finds no Dash and runs discovery; FakeRunner brings it back.
 func TestStaleSkipRerun(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -376,10 +368,8 @@ func TestStaleSkipRerun(t *testing.T) {
 	}
 }
 
-// TestSamePortRelaunchWithinCache checks what a real Dash does: it relaunches
-// on the same API port. Health is cached, Dash goes down and comes back on
-// that port within 60s, and the next call succeeds with no re-run and no
-// health check.
+// TestSamePortRelaunchWithinCache mirrors real Dash, which relaunches on the
+// same API port: a relaunch within 60s needs no re-run and no health check.
 func TestSamePortRelaunchWithinCache(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -475,9 +465,8 @@ func TestPageDialErrorNoRerun(t *testing.T) {
 	}
 }
 
-// TestRerunAtMostOnce checks that the re-run happens once per operation:
-// when the second attempt is Unavailable too, the operation fails
-// Unavailable, and the entry is cleared again.
+// TestRerunAtMostOnce checks that when the re-run is Unavailable too, the
+// operation fails Unavailable and the entry is cleared again.
 func TestRerunAtMostOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -517,8 +506,7 @@ func TestRerunAtMostOnce(t *testing.T) {
 func TestDialErrorAfterRealCheckNoRerun(t *testing.T) {
 	tests := []struct {
 		name string
-		// warm: a call fills the cache first, and the failing call comes
-		// after it expires.
+		// warm fills the cache first; the failing call comes after it expires.
 		warm bool
 	}{
 		{"empty cache", false},
@@ -605,9 +593,8 @@ func TestOverrideModeNoHealthCache(t *testing.T) {
 	})
 }
 
-// TestConcurrentCallsEmptyCache checks that concurrent calls with Dash up
-// and an empty cache all succeed with no data race (run with -race), and
-// that the cache they fill serves the next call.
+// TestConcurrentCallsEmptyCache checks that concurrent calls on an empty cache
+// all succeed race-free, and that the cache they fill serves the next call.
 func TestConcurrentCallsEmptyCache(t *testing.T) {
 	const callers = 10
 	synctest.Test(t, func(t *testing.T) {

@@ -3,8 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
-    # Release only when shipped binaries can change. The skill is embedded
-    # in the binary, so a SKILL.md change ships too.
+    # Only when shipped binaries can change; SKILL.md is embedded, so it counts.
     paths:
       - '**.go'
       - '!**_test.go'
@@ -13,14 +12,12 @@ on:
       - 'go.sum'
 
 # Read-only by default, so "make check" (third-party linters, scanners and
-# every dependency's tests) never holds a token that can write to the repo.
-# Only the jobs that push a tag or publish a release get write access.
+# dependency tests) never holds a write token. Only tag and release can write.
 permissions:
   contents: read
 
-# Serialize releases. GitHub keeps at most one pending run per group: a new
-# run replaces (cancels) an older run that is still pending, while a run that
-# is already in progress is never cancelled, even with cancel-in-progress off.
+# Serialize releases. A new run cancels an older pending one in the group, but
+# a run already in progress is never cancelled.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -33,10 +30,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # No Go cache in either job of this workflow: the checks job runs
-      # third-party code (linters, scanners, dependency tests), and a cache it
-      # could write must never be restored into the release build (cache
-      # poisoning). check-latest picks the newest patch of go.mod's Go version.
+      # No Go cache in this workflow: the checks job runs third-party code, and
+      # a cache it writes must never reach the release build (cache poisoning).
+      # check-latest picks the newest patch of go.mod's Go version.
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
@@ -64,10 +60,8 @@ jobs:
           set -euo pipefail
           semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
 
-          # Rerun-idempotent: if HEAD already carries a strict-semver v* tag,
-          # reuse it instead of minting a new version for the same commit.
-          # Enumerate all tags at HEAD so a stray non-semver v* tag can't hide
-          # a valid one.
+          # Rerun-idempotent: reuse a strict-semver v* tag already on HEAD.
+          # List all tags at HEAD so a stray non-semver one can't hide it.
           existing=$(git tag --points-at HEAD | { grep -E "$semver" || true; } | sort -V | tail -1)
           if [ -n "$existing" ]; then
             echo "reusing existing tag $existing"
@@ -75,11 +69,9 @@ jobs:
             exit 0
           fi
 
-          # Next version is derived from the commits since the latest
-          # strict-semver tag (or v0.1.0 when the repo has none yet):
-          # a conventional `feat:` commit bumps minor (patch resets to 0),
-          # anything else bumps patch. The `|| true` keeps the pipeline
-          # alive under set -e when no tag matches.
+          # Bump from the latest strict-semver tag (v0.1.0 if none): a `feat:`
+          # commit since then bumps minor and resets patch, anything else bumps
+          # patch. `|| true` keeps set -e from failing when no tag matches.
           latest=$(git tag -l | { grep -E "$semver" || true; } | sort -V | tail -1)
           if [ -z "$latest" ]; then
             next="v0.1.0"
@@ -100,17 +92,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # Artifact attestations: id-token mints the Sigstore signing identity,
-      # attestations stores the result.
+      # id-token mints the Sigstore signing identity; attestations stores it.
       id-token: write
       attestations: write
     steps:
-      # gh publishes with GH_TOKEN, so the build steps need no stored token.
-      # Build the commit this run was triggered for. The tag job tagged HEAD,
-      # which is github.sha, so this is the tagged commit; checking out the
-      # SHA rather than the tag name means a tag moved in between can't swap
-      # the source. "gh release create --verify-tag" below still requires the
-      # tag to exist.
+      # gh publishes with GH_TOKEN, so the checkout keeps no token. Build
+      # github.sha, the commit the tag job tagged, not the tag name, so a moved
+      # tag can't swap the source; --verify-tag below still requires the tag.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
@@ -130,10 +118,9 @@ jobs:
             command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 1; }
           done
 
-      # Rerun-idempotent and append-only: when the release already exists,
-      # skip the build, the attestation and the upload, so a rerun can't swap
-      # the archives (and checksums) that users and the Homebrew formula
-      # already trust, nor attest archives that are never published.
+      # Rerun-idempotent and append-only: if the release exists, skip build,
+      # attestation and upload, so a rerun can't swap archives users and the
+      # Homebrew formula already trust, nor attest unpublished ones.
       - name: Check for an existing release
         id: existing
         env:
@@ -141,9 +128,8 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag_name }}
         run: |
           set -euo pipefail
-          # Only "release not found" means absent; any other failure (API
-          # error, rate limit) stops the job instead of building and
-          # attesting archives for a release that may already exist.
+          # Only "release not found" means absent; any other failure stops the
+          # job rather than building for a release that may already exist.
           if out=$(gh release view "$TAG" 2>&1); then
             echo "release $TAG already exists; published assets are not replaced"
             echo "exists=true" >> "$GITHUB_OUTPUT"
@@ -160,10 +146,9 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag_name }}
         run: make dist VERSION="${TAG#v}"
 
-      # Signed SLSA build provenance for every archive listed in
-      # checksums.txt; verify with: gh attestation verify <archive> --repo
-      # antavik/dash-cli. Artifact attestations need a public repository (or
-      # GitHub Enterprise Cloud); on a private repo this step fails.
+      # Signed SLSA provenance for each archive in checksums.txt. Verify with:
+      # gh attestation verify <archive> --repo antavik/dash-cli. This needs a
+      # public repo (or GitHub Enterprise Cloud) and fails on a private one.
       - name: Attest build provenance
         if: steps.existing.outputs.exists == 'false'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -222,9 +207,8 @@ jobs:
           set -euo pipefail
           version="${TAG#v}"
           archive="dash-cli_${version}"
-          # Hash the downloaded archive itself rather than trusting text from
-          # checksums.txt, and accept only 64 lowercase hex digits, so nothing
-          # but a digest can reach the generated Ruby (defence in depth).
+          # Hash the downloaded archives rather than trust checksums.txt, and
+          # accept only 64 lowercase hex digits so nothing else reaches the Ruby.
           sha() {
             local s
             s=$(sha256sum "assets/$1" | cut -d' ' -f1)
@@ -232,9 +216,8 @@ jobs:
             printf '%s\n' "$s"
           }
           url() { printf 'https://github.com/antavik/dash-cli/releases/download/%s/%s\n' "$TAG" "$1"; }
-          # Resolve everything before writing the formula: a failed assignment
-          # aborts under set -e, while a failed substitution inside the heredoc
-          # would silently leave a hole in the generated file.
+          # Resolve values first: a failed assignment aborts under set -e, but a
+          # failed substitution in the heredoc would silently leave a hole.
           darwin_arm64_sha=$(sha "${archive}_darwin_arm64.tar.gz")
           darwin_amd64_sha=$(sha "${archive}_darwin_amd64.tar.gz")
           linux_arm64_sha=$(sha "${archive}_linux_arm64.tar.gz")

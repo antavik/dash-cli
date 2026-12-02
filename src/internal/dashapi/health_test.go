@@ -32,9 +32,8 @@ func TestHealth(t *testing.T) {
 					t.Fatalf("Health() error = %v, want nil", err)
 				}
 			} else {
-				// Every endpoint error is a *dashapi.Error built by classify
-				// (C3, design §5.1): a 200 that is not {"status":"ok"} and a
-				// 500 are both Failed. The hint is not pinned.
+				// Both a 200 that is not {"status":"ok"} and a 500 are Failed
+				// (C3, design §5.1); the hint is not pinned.
 				e := asError(t, err)
 				if e.Kind != Failed {
 					t.Errorf("Kind = %v, want Failed", e.Kind)

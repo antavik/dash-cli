@@ -15,9 +15,9 @@ import (
 	"github.com/antavik/dash-cli/src/skills"
 )
 
-// TestMain isolates the package from the real machine: PATH holds nothing, and
-// HOME, CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME point at throwaway directories, so
-// a bug can never run the real claude/opencode or touch real agent config.
+// TestMain empties PATH and points HOME, CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME
+// at throwaway directories, so a bug can never run a real agent or touch its
+// config.
 func TestMain(m *testing.M) {
 	os.Exit(runIsolated(m))
 }

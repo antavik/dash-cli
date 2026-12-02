@@ -24,12 +24,10 @@ import (
 // testExe is the dash-cli path the exePath seam reports in tests.
 const testExe = "/opt/homebrew/bin/dash-cli"
 
-// TestMain isolates the package from the real machine before any test runs:
-// PATH holds nothing, HOME, CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME point at
-// throwaway directories, and the newEnv seam panics on any LookPath or Run,
-// so a test that forgets to install a fake can never run the real claude or
-// opencode or touch real agent config. Tests that swap newEnv or exePath do
-// not run in parallel.
+// TestMain isolates the package from the real machine: PATH is empty, HOME,
+// CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME are throwaway, and newEnv panics on any
+// LookPath or Run, so a test without a fake never touches real agents. Tests
+// that swap newEnv or exePath do not run in parallel.
 func TestMain(m *testing.M) {
 	os.Exit(runIsolated(m))
 }
@@ -68,10 +66,9 @@ func runIsolated(m *testing.M) int {
 	return m.Run()
 }
 
-// fake is a machine with some agents on PATH. Its Run records every call
-// and answers "opencode --version" with version; fail maps
-// "<binary> <args[1]>", e.g. "claude add-json", to the error that call
-// returns.
+// fake is a machine with some agents on PATH. Its Run records every call and
+// answers "opencode --version" with version; fail maps "<binary> <args[1]>",
+// e.g. "claude add-json", to the error that call returns.
 type fake struct {
 	home    string
 	paths   map[string]string // binary name -> path on the fake PATH
@@ -118,8 +115,7 @@ func (f *fake) env() inst.Env {
 	}
 }
 
-// addDesktop makes f a darwin machine with Claude Desktop installed: its
-// config directory exists under the fake home, its config file does not yet.
+// addDesktop gives f darwin and Claude Desktop's config directory, but no file.
 func (f *fake) addDesktop(t *testing.T) {
 	t.Helper()
 	f.goos = "darwin"
@@ -128,13 +124,11 @@ func (f *fake) addDesktop(t *testing.T) {
 	}
 }
 
-// desktopJSON is Claude Desktop's config file under the fake home.
 func (f *fake) desktopJSON() string {
 	return filepath.Join(f.home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
 }
 
-// listLine returns the line of out listing the found agent "<n>. <name>",
-// failing the test when there is none.
+// listLine returns the line of out listing item, "<n>. <name>", or fails.
 func listLine(t *testing.T, out, item string) string {
 	t.Helper()
 	for _, line := range strings.Split(out, "\n") {
@@ -172,15 +166,13 @@ func (f *fake) run(ctx context.Context, name string, args ...string) ([]byte, er
 	return nil, nil
 }
 
-// calls returns a copy of the recorded Run calls.
 func (f *fake) calls() []runCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.runs)
 }
 
-// mcpAdds returns the argv of each call that adds the MCP server with the
-// named agent binary: "claude mcp add-json ..." or "opencode mcp add ...".
+// mcpAdds returns the argv of each "mcp add-json" or "mcp add" call made with bin.
 func (f *fake) mcpAdds(bin string) [][]string {
 	var adds [][]string
 	for _, c := range f.calls() {
@@ -240,8 +232,6 @@ func use(t *testing.T, f *fake) {
 	exePath = func() (string, error) { return testExe, nil }
 }
 
-// parseInstall parses args with the registered install command, as main
-// does after the command name.
 func parseInstall(t *testing.T, args []string) (cmd.Action, error) {
 	t.Helper()
 	c, ok := cmd.Lookup("install")
@@ -253,13 +243,10 @@ func parseInstall(t *testing.T, args []string) (cmd.Action, error) {
 	return c.Parse(fs, args)
 }
 
-// validConfig is a config whose -timeout the action accepts.
 func validConfig() config.Config {
 	return config.Config{Format: "json", Timeout: 30 * time.Second, APIURL: "http://127.0.0.1:1"}
 }
 
-// runInstall parses args and runs the action with cfg and stdin in,
-// returning what it wrote to stdout.
 func runInstall(t *testing.T, args []string, cfg config.Config, in io.Reader) (string, error) {
 	t.Helper()
 	action, err := parseInstall(t, args)
@@ -306,9 +293,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// TestAnswers runs the prompt with both agents found and checks which ones
-// each answer installs into: the MCP server through the agent's CLI and the
-// skill file under the home directory.
+// TestAnswers checks which agents each answer installs into.
 func TestAnswers(t *testing.T) {
 	const reprompt = "Answer y, n or agent numbers."
 	tests := []struct {
@@ -404,9 +389,7 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
-// TestYesInstallsAllWithoutAsking checks -y never reads stdin, installs into
-// every found agent with dash-cli's path as the MCP command, and reports
-// each agent's result.
+// TestYesInstallsAllWithoutAsking also checks the MCP command is dash-cli's path.
 func TestYesInstallsAllWithoutAsking(t *testing.T) {
 	f := newFake(t, "claude", "opencode")
 	use(t, f)
@@ -529,9 +512,8 @@ func TestNoAgentsFound(t *testing.T) {
 	}
 }
 
-// TestFailedStep checks a failed MCP add shows on that agent's line and makes
-// the action fail with an operation error, while the other agent still
-// installs.
+// TestFailedStep checks a failed MCP add shows on that agent's line and fails
+// the action, while the other agent still installs.
 func TestFailedStep(t *testing.T) {
 	f := newFake(t, "claude", "opencode")
 	f.fail["claude add-json"] = errors.New("boom")
@@ -562,8 +544,6 @@ func TestFailedStep(t *testing.T) {
 	}
 }
 
-// TestAllFailedNoFooter checks the restart footer is not printed when every
-// selected agent failed.
 func TestAllFailedNoFooter(t *testing.T) {
 	f := newFake(t, "claude")
 	f.fail["claude add-json"] = errors.New("boom")
@@ -578,9 +558,8 @@ func TestAllFailedNoFooter(t *testing.T) {
 	}
 }
 
-// TestInstallClaudeDesktop checks -y with Claude Desktop found lists it with
-// its notes, writes dash-api into its config file without running anything
-// for it, skips its skill, and prints the restart footer.
+// TestInstallClaudeDesktop checks Claude Desktop is listed with its notes, gets
+// dash-api in its config file without running anything, and skips the skill.
 func TestInstallClaudeDesktop(t *testing.T) {
 	f := newFake(t, "claude")
 	f.addDesktop(t)
@@ -636,8 +615,6 @@ func TestInstallClaudeDesktop(t *testing.T) {
 	}
 }
 
-// syncBuffer is a bytes.Buffer safe to write from the action's goroutine
-// while the test reads it.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -655,9 +632,8 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// TestCancelWhilePrompting checks canceling the context while the prompt
-// waits on a stdin that never answers returns context.Canceled promptly and
-// installs nothing.
+// TestCancelWhilePrompting checks a cancel while waiting on a silent stdin
+// returns context.Canceled promptly and installs nothing.
 func TestCancelWhilePrompting(t *testing.T) {
 	f := newFake(t, "claude", "opencode")
 	use(t, f)
@@ -701,8 +677,8 @@ func TestCancelWhilePrompting(t *testing.T) {
 	}
 }
 
-// TestPerOperationTimeout checks every agent command, Detect's included,
-// runs under a deadline of -timeout.
+// TestPerOperationTimeout checks every agent command, Detect's included, runs
+// under a -timeout deadline.
 func TestPerOperationTimeout(t *testing.T) {
 	const timeout = 42 * time.Minute
 	f := newFake(t, "claude", "opencode")
@@ -821,9 +797,8 @@ func TestParseAnswer(t *testing.T) {
 	}
 }
 
-// TestCancelDuringInstall checks a cancel that lands while the last agent
-// installs still ends the action with context.Canceled (exit 130), not a
-// plain failure.
+// TestCancelDuringInstall checks a cancel during the last agent's install
+// still returns context.Canceled (exit 130), not a plain failure.
 func TestCancelDuringInstall(t *testing.T) {
 	f := newFake(t, "claude")
 	ctx, cancel := context.WithCancel(t.Context())

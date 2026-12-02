@@ -6,12 +6,9 @@ import (
 	"testing"
 )
 
-// Security audit A-102, M1 / MCP-S1: invisible format characters from
-// third-party docsets (Unicode tags, zero-width and word-joiner characters,
-// BOM, interlinear annotations, soft hyphen, line/paragraph separators,
-// variation-selector supplement, Hangul fillers) can carry hidden
-// prompt-injection text to the LLM. IsUnprintable names them all; Printable
-// drops them.
+// Security audit A-102, M1 / MCP-S1: invisible characters from third-party
+// docsets can carry hidden prompt-injection text to the LLM. IsUnprintable
+// names them all; Printable drops them.
 
 func TestIsUnprintable(t *testing.T) {
 	tests := []struct {
@@ -131,10 +128,9 @@ func TestPrintableInvisibleFormat(t *testing.T) {
 		{"emoji ZWJ sequence kept", "👨\u200d👩\u200d👧", "👨\u200d👩\u200d👧"},
 		{"Indic ZWNJ kept", "क\u094d\u200cष", "क\u094d\u200cष"},
 
-		// After a selector or joiner, a second one is dropped whatever its
-		// class, so alternating runs cannot carry a payload either. A joiner
-		// right after a variation selector is kept: RGI emoji such as ❤️‍🔥
-		// and 🏳️‍🌈 put VS16 before their ZWJ.
+		// Alternating runs cannot carry a payload either, but a joiner right
+		// after a selector is kept: RGI emoji such as ❤️‍🔥 and 🏳️‍🌈 put VS16
+		// before their ZWJ.
 		{"alternating VS16 and ZWJ run", "a" + strings.Repeat("\ufe0f\u200d", 50) + "b", "a\ufe0f\u200db"},
 		{"alternating ZWJ and VS16 run", "a" + strings.Repeat("\u200d\ufe0f", 50) + "b", "a\u200db"},
 		{"alternating ZWNJ and VS1 run", "a" + strings.Repeat("\u200c\ufe00", 50) + "b", "a\u200cb"},

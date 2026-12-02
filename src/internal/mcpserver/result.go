@@ -18,27 +18,23 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// msgInternal is the error text of a call that panicked. The panic value
-// goes to the log only: it may carry internal detail.
+// msgInternal is the error text of a panicked call. The panic value goes
+// only to the log since it may carry internal detail.
 const msgInternal = "internal error"
 
-// maxArguments caps the size in bytes of a call's wire arguments: no tool
-// argument comes near it, and decoding never sees more.
+// maxArguments caps the wire arguments in bytes; no real call comes near it.
 const maxArguments = 64 << 10
 
-// withError is the constraint on every Out type: WithError returns a copy
-// carrying the error, so that a failure keeps the full shape.
+// withError constrains the Out types: WithError returns a copy carrying the
+// error, so a failure keeps the full shape.
 type withError[O any] interface{ WithError(*dashapi.Error) O }
 
-// handle builds the tool handler for call (design §8.3). It decodes the
-// arguments into In, resolves the format, runs call and shapes the result:
-// one text block, render.JSON(out) or render.Markdown(out, err), and
-// structuredContent equal to render.JSON(out), with IsError set exactly when
-// call failed. A bad argument or format fails before call runs, with the
-// zero O carrying the error: a bad format renders as JSON, a bad argument
-// in the resolved format. context.Canceled is returned
-// as a Go error. A panic in call becomes a generic error result, logged with
-// its stack.
+// handle builds the tool handler for call (design §8.3). The result has one
+// text block in the resolved format, structuredContent equal to
+// render.JSON(out), and IsError exactly when call failed. A bad argument or
+// format fails before call runs, with the zero O carrying the error.
+// context.Canceled is returned as a Go error. A panic becomes a generic error
+// result and is logged with its stack.
 func handle[In any, O withError[O]](cfg Config, call func(context.Context, In) (O, error)) mcp.ToolHandler {
 	logger := cfg.Logger
 	if logger == nil {
@@ -78,13 +74,12 @@ func handle[In any, O withError[O]](cfg Config, call func(context.Context, In) (
 	}
 }
 
-// decode reads the wire arguments: more than maxArguments bytes fail before
-// any parsing, missing or null means {}. It decodes them with
-// encoding/json/v2, once for format and once into In: member names match
-// the json tags exactly (no case folding), a repeated name or invalid UTF-8
-// fails, and unknown names are ignored. It resolves the format against def.
-// On failure the format is the one to render the error in: JSON when the
-// arguments or format are bad, else the resolved format.
+// decode parses the wire arguments with encoding/json/v2, once for format and
+// once into In. Missing or null means {}. Oversized input fails before
+// parsing. Member names match exactly (no case folding), repeated names and
+// invalid UTF-8 fail, and unknown names are ignored. On failure the returned
+// format is the one to render the error in: JSON if the arguments or format
+// are bad, otherwise the resolved format.
 func decode[In any](args json.RawMessage, def render.Format) (In, render.Format, *dashapi.Error) {
 	var in In
 	if len(args) > maxArguments {
@@ -113,11 +108,9 @@ func decode[In any](args json.RawMessage, def render.Format) (In, render.Format,
 	return in, format, nil
 }
 
-// argumentError turns a decode failure into InvalidInput with a message in
-// JSON terms rather than Go's. A value of the wrong JSON type names the
-// member and both types ("Arguments must be a JSON object." at the top
-// level); anything else, such as bad syntax or a repeated member name,
-// carries the decoder's text.
+// argumentError turns a decode failure into InvalidInput, phrased in JSON
+// terms rather than Go's. A type mismatch names the member and both types;
+// other failures carry the decoder's text.
 func argumentError(err error) *dashapi.Error {
 	msg := "Invalid arguments: " + dashapi.Printable(err.Error()) + "."
 	var se *jsonv2.SemanticError
@@ -134,10 +127,9 @@ func argumentError(err error) *dashapi.Error {
 	return &dashapi.Error{Kind: dashapi.InvalidInput, Msg: msg, Err: err}
 }
 
-// jsonKind names the JSON value se could not decode as v1's
-// UnmarshalTypeError.Value did: the type, followed for a number by its
-// literal when that is known ("number 1.5" into an int). It is "" when the
-// kind is unknown.
+// jsonKind names the undecodable JSON value as v1's
+// UnmarshalTypeError.Value did, e.g. "number 1.5". It returns "" for an
+// unknown kind.
 func jsonKind(se *jsonv2.SemanticError) string {
 	switch se.JSONKind {
 	case jsontext.KindString:
@@ -158,8 +150,8 @@ func jsonKind(se *jsonv2.SemanticError) string {
 	}
 }
 
-// jsonType names the JSON type a Go type decodes from. It covers the kinds
-// the In fields have: string, bool and int, or pointers to them.
+// jsonType names the JSON type t decodes from. It covers only the kinds the
+// In fields use.
 func jsonType(t reflect.Type) string {
 	if t == nil {
 		return "a different type"
@@ -179,14 +171,13 @@ func jsonType(t reflect.Type) string {
 	}
 }
 
-// failure is the result of a call that failed before or inside call
-// without an Out of its own: the zero O with e applied, in format f.
+// failure is the result for an error with no Out of its own: the zero O
+// carrying e.
 func failure[O withError[O]](e *dashapi.Error, f render.Format) *mcp.CallToolResult {
 	var zero O
 	return result(zero.WithError(e), e, f)
 }
 
-// result builds the envelope for out and err in format f.
 func result(out any, err error, f render.Format) *mcp.CallToolResult {
 	structured := render.JSON(out)
 	text := structured

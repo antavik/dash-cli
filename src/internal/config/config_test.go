@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// parse registers the global flags on a fresh FlagSet and parses args.
 func parse(t *testing.T, args ...string) Config {
 	t.Helper()
 	var cfg Config
@@ -107,7 +106,7 @@ func TestRegisterFlagsFromCommandLine(t *testing.T) {
 	}
 }
 
-// TestAutoSetupFlag pins the -auto-setup usage text the plan names.
+// TestAutoSetupFlag pins the -auto-setup usage text.
 func TestAutoSetupFlag(t *testing.T) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	var cfg Config

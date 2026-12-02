@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// Args holds the positional arguments ParseArgs found.
 type Args struct {
 	Sub string   // subcommand; "" when absent
 	Pos []string // operands after Sub

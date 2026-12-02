@@ -99,7 +99,7 @@ func headingAfter(el *html.Node) *html.Node {
 }
 
 // strippedBody removes nav, aside, header and footer elements from doc and
-// returns its body, or doc itself if it has no body.
+// returns its body, or doc if it has none.
 func strippedBody(doc *html.Node) *html.Node {
 	var noise []*html.Node
 	var walk func(*html.Node)
@@ -126,7 +126,7 @@ func strippedBody(doc *html.Node) *html.Node {
 }
 
 // findElement returns the first element at or under n, in document order,
-// for which match is true, or nil.
+// that matches, or nil.
 func findElement(n *html.Node, match func(*html.Node) bool) *html.Node {
 	if n.Type == html.ElementNode && match(n) {
 		return n
@@ -139,7 +139,6 @@ func findElement(n *html.Node, match func(*html.Node) bool) *html.Node {
 	return nil
 }
 
-// headingLevel returns 1–6 for an h1–h6 element and 0 for any other node.
 func headingLevel(n *html.Node) int {
 	if n.Type != html.ElementNode {
 		return 0

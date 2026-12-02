@@ -9,34 +9,28 @@ import (
 	"golang.org/x/net/html"
 )
 
-// Audit A-102, final review: the converter's pre-render passes rewrite the DOM
-// before it renders, so a guard that only looks at the DOM it is handed can be
-// fooled.
+// Audit A-102 pre-render findings: the converter's pre-render passes rewrite
+// the DOM, so checking only the DOM it is handed is not enough.
 //
-//   - F1: MergeAdjacent and RemoveRedundant walk past the conversion root into
-//     the rest of the document (dom.GetNextNeighborNode climbs with
-//     goUpForever; hasSameTypeAncestor follows Parent to the top). ToMarkdown
-//     detaches the root first.
-//   - F2: the rows a rowspan adds were not charged to the nesting model.
-//   - F3: headings inside inline content become <strong> after RemoveRedundant
-//     has run, and every <strong> wraps each line of its content in "**".
+//   - F1: MergeAdjacent and RemoveRedundant walk past the conversion root
+//     (dom.GetNextNeighborNode climbs with goUpForever; hasSameTypeAncestor
+//     follows Parent to the top). ToMarkdown detaches the root first.
+//   - F2: rows a rowspan adds must be charged to the nesting model.
+//   - F3: headings in inline content become <strong> after RemoveRedundant,
+//     and every <strong> wraps each line of its content in "**".
 //   - F4: the pre-render passes are quadratic in the element depth.
 //   - F5: MergeAdjacent moves shallow content into deep nesting. ToMarkdown
-//     re-runs the guard on the rewritten DOM, after every pre-render pass.
+//     re-runs the guard after every pre-render pass.
 //   - F6: an element renders up to 6 newlines, not 1.
 //   - F7: every container level re-copies the text bytes, not just prefixes.
 //
-// The same safety rule as complexity_test.go applies: an attack input reaches
-// ToMarkdown only after a guard has rejected it, or at a size the unguarded
-// converter handles quickly. Nothing here asserts wall-clock time.
+// Safety rule as in complexity_test.go.
 
-// minInt64Start is the widest ordered list marker: "-9223372036854775808. "
-// (22 columns).
+// minInt64Start opens an ol with the widest (22-column) marker.
 const minInt64Start = `<ol start=-9223372036854775808><li>`
 
-// F1: the section is <div id=x>; the <b> after it is not part of it. The
-// converter's MergeAdjacent used to climb out of the div and merge the
-// trailing <b> (and its 8 KiB of '[') into the section's <b>.
+// F1: the section is <div id=x>. MergeAdjacent must not climb out of it and
+// merge the trailing <b> (8 KiB of '[') into the section's <b>.
 func TestToMarkdownSectionStaysInsideRoot(t *testing.T) {
 	src := `<html><body><div id="x"><b>a</b><span></span></div><b>` + brackets(8<<10) + `</b></body></html>`
 	section := ExtractSection(testParse(t, src), "x")
@@ -61,9 +55,8 @@ func TestToMarkdownSectionStaysInsideRoot(t *testing.T) {
 	}
 }
 
-// F1, ancestor walk: RemoveRedundant unwraps a <b> that has a <b> ancestor.
-// The section root's ancestors are not part of the section, so the root must
-// keep its content.
+// F1, ancestor walk: RemoveRedundant unwraps a <b> with a <b> ancestor, but
+// the root's ancestors are outside the section, so it keeps its content.
 func TestToMarkdownRootIgnoresOuterAncestors(t *testing.T) {
 	doc := testParse(t, `<p><b>outer <b id=x>inner text</b></b></p>`)
 	md, err := ToMarkdown(ExtractSection(doc, "x"))
@@ -79,21 +72,16 @@ func TestToMarkdownRootIgnoresOuterAncestors(t *testing.T) {
 }
 
 // F2: 20 nested lists with 22-column markers (indent 440, levels 20) around
-// 100 tables whose one cell has rowspan=1000. Each table renders 1001 rows,
-// every one prefixed by the 440-column indent: ~44 MB of prefixes from 6 KB.
-//
-// Model: lines per table >= 1001 rows + 3; output >= 100 * 1004 * 2 * 440 =
-// 8.8e7 > 1<<26.
-//
-// Only the guard runs on this input.
+// 50 tables whose one cell has rowspan=1000. Each renders 1001 rows under the
+// 440-column indent: 22 MB of prefixes from 3 KB. Model output >=
+// 50 * 1004 * 2 * 440 = 4.4e7 > 1<<25. Only the guard runs on this input.
 func TestCheckComplexityChargesTableRows(t *testing.T) {
 	table := `<table><tr><td rowspan=1000>a</td></tr></table>`
-	// The audit's payload: 3 KB of HTML that renders 22 MB of line prefixes.
 	src := nest(minInt64Start, "</li></ol>", 20, strings.Repeat(table, 50))
 	if err := guardBody(t, src); !errors.Is(err, ErrTooComplex) {
 		t.Fatalf("checkComplexity() = %v, want ErrTooComplex", err)
 	}
-	// The same tables without nesting cost the nesting model nothing.
+	// Without nesting, the same tables cost the nesting model nothing.
 	if err := guardBody(t, strings.Repeat(table, 50)); err != nil {
 		t.Fatalf("checkComplexity(unnested tables) = %v, want nil", err)
 	}
@@ -126,18 +114,11 @@ func TestCheckComplexityElementDepth(t *testing.T) {
 	}
 }
 
-// F5: 31 nested lists with 22-column markers (container depth 62), an
-// innermost <b>a</b><span></span>, then a trailing <b> of 20000 lines after
-// the lists. The guard sees the lines at the top level and lets the page
-// through; MergeAdjacent then moves them into the innermost <b>, under a
-// 31 * 22 + 4 = 686-column indent (levels 32): ~14 MB of output from 100 KB.
-//
-// Re-checked after the pre-render passes, the moved lines cost
-// 20000 * 3 * 2 * 686 = 8.2e7 > 1<<26 of output (and
-// 20000 * 3 * 686 * 32 = 1.3e9 > 1<<30 of work).
-//
-// At this size the unguarded converter takes about a second, so a ToMarkdown
-// without the re-check fails here rather than hanging.
+// F5: the first check passes 31 nested lists (depth 62) ending in
+// <b>a</b><span></span>, then a top-level <b> of 20000 lines. MergeAdjacent
+// moves those lines into the innermost <b> (indent 686, levels 32): ~14 MB
+// from 100 KB, which the re-check rejects (output 8.2e7 > 1<<25). Unguarded,
+// this takes about a second, so a missing re-check fails rather than hangs.
 func TestToMarkdownRechecksAfterPreRender(t *testing.T) {
 	src := nest(minInt64Start, "</li></ol>", 31, "<b>a</b><span></span>") +
 		"<b>" + strings.Repeat("x<br>", 20000) + "</b>"
@@ -153,8 +134,7 @@ func TestToMarkdownRechecksAfterPreRender(t *testing.T) {
 	}
 }
 
-// renderedPrefixBytes returns the bytes of the "> " blockquote prefixes at the
-// start of each line of md.
+// renderedPrefixBytes counts the "> " prefix bytes of md's lines.
 func renderedPrefixBytes(md string) int {
 	n := 0
 	for line := range strings.SplitSeq(md, "\n") {
@@ -163,8 +143,7 @@ func renderedPrefixBytes(md string) int {
 	return n
 }
 
-// guardTotals runs the guard's walk over the body of src and returns its
-// totals. The walk must succeed.
+// guardTotals returns the guard's totals for the body of src, which must pass.
 func guardTotals(t *testing.T, src string) complexityGuard {
 	t.Helper()
 	var g complexityGuard
@@ -174,9 +153,8 @@ func guardTotals(t *testing.T, src string) complexityGuard {
 	return g
 }
 
-// F6: an element can render several lines ("t<pre></pre>" renders 6
-// newlines, "t<div>x</div>" 4), each with the full prefix. The modelled
-// prefix bytes must cover the rendered ones.
+// F6: an element can render several prefixed lines ("t<pre></pre>" 6
+// newlines, "t<div>x</div>" 4); the model must cover the rendered prefixes.
 func TestNestingChargesRenderedLines(t *testing.T) {
 	for _, shape := range []string{"t<pre></pre>", "t<div>x</div>", "t<hr>", "t<p>x</p>"} {
 		t.Run(shape, func(t *testing.T) {
@@ -193,8 +171,7 @@ func TestNestingChargesRenderedLines(t *testing.T) {
 	}
 }
 
-// F7: every container level re-copies its content, text included. 64 KiB of
-// text inside 64 blockquotes costs at least 64 KiB * 64 of copying.
+// F7: 64 KiB of text inside 64 blockquotes costs at least 64 KiB * 64.
 func TestNestingChargesTextCopies(t *testing.T) {
 	const text = 64 << 10
 	src := nest("<blockquote>", "</blockquote>", 64, "<p>"+strings.Repeat("a", text)+"</p>")
@@ -204,8 +181,7 @@ func TestNestingChargesTextCopies(t *testing.T) {
 	}
 }
 
-// F3: a heading inside inline content (here a heading in a span in a
-// heading) becomes a <strong> after RemoveRedundant has run, so 59 of the 60
+// F3: a heading in a span in a heading becomes a <strong>, so 59 of the 60
 // nested headings render as nested "**...**" on every line of their content.
 func TestCheckComplexityNestedHeadings(t *testing.T) {
 	t.Run("charged at least the rendered delimiters", func(t *testing.T) {
@@ -220,8 +196,7 @@ func TestCheckComplexityNestedHeadings(t *testing.T) {
 		}
 	})
 	t.Run("rejected when large", func(t *testing.T) {
-		// Indent 60 * 4 = 240, levels 60: work 30000 * 3 * 240 * 60 =
-		// 1.3e9 > 1<<30.
+		// work 30000 * 3 * (60 * 4) * 60 = 1.3e9 > 1<<30.
 		src := nest("<h1><span>", "</span></h1>", 60, strings.Repeat("x<br>", 30000))
 		requireTooComplex(t, src)
 		md, err := ToMarkdown(testBody(t, src))
@@ -238,8 +213,7 @@ func TestCheckComplexityNestedHeadings(t *testing.T) {
 	})
 }
 
-// The detached root is converted like before: a list item renders its
-// content, a cell its text.
+// A detached list item renders its content, a detached cell its text.
 func TestToMarkdownDetachedRootRenders(t *testing.T) {
 	tests := []struct {
 		src  string
@@ -273,10 +247,9 @@ func elementDepth(n *html.Node, d int) int {
 	return deepest
 }
 
-// Real pages stay far below the nesting and depth caps: at most 1/32 of the
-// nesting output, 1/64 of the work, and 1/8 of the element depth. Measured: the
-// fixtures reach depth 19, output 2.7e3, work 6.5e3; legitPage inside a
-// blockquote and two list items output 6.6e5, work 7.7e6.
+// Real pages stay below 1/32 of the nesting output cap, 1/64 of the work cap
+// and 1/8 of the element depth cap. Measured: fixtures reach depth 19, output
+// 2.7e3, work 6.5e3; nested legitPage output 6.6e5, work 7.7e6.
 func TestCheckComplexityRealPageMargins(t *testing.T) {
 	pages := map[string]func(t *testing.T) *html.Node{
 		"legit page, nested": func(t *testing.T) *html.Node {

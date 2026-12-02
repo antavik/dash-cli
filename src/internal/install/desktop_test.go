@@ -15,9 +15,8 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// Claude Desktop has no CLI: dash-cli edits claude_desktop_config.json itself,
-// touching only mcpServers["dash-api"], and never runs a process for it. Every
-// config path here lives under t.TempDir(); the real app config is never read.
+// dash-cli never runs a process for Claude Desktop. Every config path here is
+// under t.TempDir(); the real app config is never read.
 
 const (
 	desktopNoSkill = "skills come from your claude.ai account"
@@ -25,7 +24,6 @@ const (
 	desktopFile    = "claude_desktop_config.json"
 )
 
-// desktopAgent is a detected Claude Desktop whose config file is path.
 func desktopAgent(path string) Agent {
 	return Agent{ID: "claude-desktop", Name: "Claude Desktop", Path: path, NoSkill: desktopNoSkill, Note: desktopNote}
 }
@@ -159,7 +157,6 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
-// assertNoSkillWritten checks the skill step left every skill dir alone.
 func assertNoSkillWritten(t *testing.T, env Env) {
 	t.Helper()
 	assertNoFile(t, filepath.Join(env.Home, ".claude"))
@@ -301,7 +298,6 @@ func TestDetectOnlyDesktopHasNoSkillAndNote(t *testing.T) {
 
 // --- Install: Claude Desktop ----------------------------------------------
 
-// assertDesktopSkillSkipped checks the Install result's skill step for Desktop.
 func assertDesktopSkillSkipped(t *testing.T, env Env, res Result) {
 	t.Helper()
 	if res.SkillPath != "" || res.SkillErr != nil {
@@ -686,8 +682,6 @@ func TestUninstallDesktopReadOnlyFileKept(t *testing.T) {
 	assertDesktopSkillKept(t, env, res)
 }
 
-// unchangedSince is the guard against Claude Desktop rewriting its config
-// between dash-cli's read and its write.
 func TestUnchangedSince(t *testing.T) {
 	path := filepath.Join(t.TempDir(), desktopConfigFile)
 	writeTestFile(t, path, "{}", 0o600)

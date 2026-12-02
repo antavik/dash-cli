@@ -7,11 +7,8 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// EnableFTS turns on full-text search for the docset with identifier.
-// Identifier echoes the input, made safe by dashapi.Printable, on success
-// and on every failure; Result is true only on success. A blank identifier
-// is rejected before any request; the check and the request use the raw
-// input.
+// EnableFTS turns on full-text search for the docset with identifier. The
+// result echoes identifier through dashapi.Printable; checks use the raw input.
 func (s *Service) EnableFTS(ctx context.Context, identifier string) (FTSResult, error) {
 	out := FTSResult{Identifier: dashapi.Printable(identifier)}
 	if strings.TrimSpace(identifier) == "" {

@@ -80,7 +80,6 @@ func desktopConfigWith(entries ...string) string {
 	return b.String()
 }
 
-// decode returns the JSON(C) value s decoded.
 func decode(t *testing.T, s string) any {
 	t.Helper()
 	std, err := hujson.Standardize([]byte(s))
@@ -212,8 +211,6 @@ func TestUninstallOpencodeMixedDuplicates(t *testing.T) {
 	}
 }
 
-// The foreign entry of one file does not stop the other file's entry of ours
-// from being removed.
 func TestUninstallOpencodeForeignInOneFileOursInOther(t *testing.T) {
 	env := newEnv(t, nil, nil, &fakeRun{})
 	env.Run = failRun(t)
@@ -236,8 +233,7 @@ func TestUninstallOpencodeForeignInOneFileOursInOther(t *testing.T) {
 	}
 }
 
-// Exactly maxDuplicates entries of ours are all removed (the limit is not
-// off by one).
+// Exactly maxDuplicates entries are all removed (no off-by-one).
 func TestUninstallOpencodeMaxDuplicatesRemoved(t *testing.T) {
 	env := newEnv(t, nil, nil, &fakeRun{})
 	env.Run = failRun(t)
@@ -260,8 +256,7 @@ func TestUninstallOpencodeMaxDuplicatesRemoved(t *testing.T) {
 	}
 }
 
-// More dash-api entries than maxDuplicates: refuse rather than report success
-// with entries left behind.
+// Refuse rather than report success with entries left behind.
 func TestUninstallOpencodeTooManyDuplicates(t *testing.T) {
 	env := newEnv(t, nil, nil, &fakeRun{})
 	env.Run = failRun(t)
@@ -435,8 +430,8 @@ func TestUninstallClaudeForeignEntryWithLegacyConfig(t *testing.T) {
 	assertBytes(t, cfg, []byte(content))
 }
 
-// dash-cli's own entry, and a .claude.json that can't be read for ownership,
-// keep today's behaviour: claude mcp remove runs and nothing is foreign.
+// dash-cli's own entry, or a .claude.json unreadable for ownership, still
+// runs claude mcp remove and reports nothing foreign.
 func TestUninstallClaudeOursOrUnknownStillRemoves(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -514,7 +509,6 @@ func TestUninstallClaudeCaseFoldedKeyIsNoEntry(t *testing.T) {
 	assertBytes(t, cfg, []byte(content))
 }
 
-// Entries of ours leave MCPForeign empty for every agent.
 func TestUninstallOursReportsNoForeign(t *testing.T) {
 	t.Run("opencode", func(t *testing.T) {
 		env := newEnv(t, nil, nil, &fakeRun{})

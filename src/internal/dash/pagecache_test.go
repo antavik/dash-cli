@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// TestPageCacheHit checks that an entry put under key, digest and length is
-// returned by get with exactly those three.
+// TestPageCacheHit checks that get finds an entry by its key, digest and length.
 func TestPageCacheHit(t *testing.T) {
 	c := newPageCache()
 	body := []byte("<html><body><p>page</p></body></html>")
@@ -19,9 +18,8 @@ func TestPageCacheHit(t *testing.T) {
 	}
 }
 
-// TestPageCacheMiss checks every way get must miss: an empty cache (even for
-// the empty key, which marks "no entry"), another key, another length, and
-// the same key and length with other bytes (another digest).
+// TestPageCacheMiss checks every miss: an empty cache (even for the empty key,
+// which marks "no entry"), another key, another length, another digest.
 func TestPageCacheMiss(t *testing.T) {
 	body := []byte("<p>alpha</p>")
 	other := []byte("<p>gamma</p>") // same length, other bytes
@@ -54,8 +52,7 @@ func TestPageCacheMiss(t *testing.T) {
 	}
 }
 
-// TestPageCacheSingleEntry checks that put replaces the one entry: after a
-// put for another key the first key misses.
+// TestPageCacheSingleEntry checks that put replaces the only entry.
 func TestPageCacheSingleEntry(t *testing.T) {
 	c := newPageCache()
 	a, b := []byte("page a"), []byte("page b")

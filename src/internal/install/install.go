@@ -1,12 +1,9 @@
-// Package install registers dash-cli with the coding agents found on the
-// machine: it adds the "dash-api" MCP server through each agent's own CLI (or,
-// for Claude Desktop, which has none, by editing its config file) and writes
-// the dash-docs skill into the agent's user-level skills directory where the
-// agent has one. Uninstall takes both back out.
-//
-// Everything that touches the world outside the process (home directory,
-// environment, PATH lookups and running commands) goes through Env, so tests
-// never run a real agent or write real agent config.
+// Package install registers dash-cli with the coding agents on the machine.
+// It adds the "dash-api" MCP server through each agent's CLI (Claude Desktop
+// has none, so its config file is edited) and writes the dash-docs skill into
+// the agent's user-level skills directory where one exists. Uninstall
+// reverses both. All outside effects go through Env, so tests never run a
+// real agent or write real agent config.
 package install
 
 import (
@@ -27,21 +24,16 @@ import (
 )
 
 const (
-	// ServerName is the MCP server name registered in every agent.
 	ServerName = "dash-api"
-	// SkillName is the skill directory name and its frontmatter name.
-	SkillName = "dash-docs"
+	SkillName  = "dash-docs"
 )
 
-// Agent IDs, as reported in Agent.ID.
 const (
 	claudeID   = "claude"
 	desktopID  = "claude-desktop"
 	opencodeID = "opencode"
 )
 
-// waitDelay bounds how long a command may linger after its context is done
-// and it was sent an interrupt, before it is killed.
 const waitDelay = 5 * time.Second
 
 // Env is everything install touches outside the process, so tests can fake it.
@@ -49,19 +41,17 @@ type Env struct {
 	Home     string
 	Getenv   func(string) string
 	LookPath func(string) (string, error)
-	// Run runs name with args and returns its combined stdout+stderr.
+	// Run returns the combined stdout and stderr of the command.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Exe is the dash-cli path registered as the MCP command. OSEnv leaves it
-	// empty; the caller sets it from ExePath.
+	// Exe is the dash-cli path registered as the MCP command, set from ExePath.
 	Exe string
-	// GOOS is the operating system, as runtime.GOOS. It decides where Claude
-	// Desktop keeps its config; an unknown or empty GOOS finds no Claude Desktop.
+	// GOOS, as runtime.GOOS, decides where Claude Desktop keeps its config; an
+	// unknown or empty GOOS finds no Claude Desktop.
 	GOOS string
 }
 
-// OSEnv returns the real Env, without Exe: the user's home directory,
-// os.Getenv, exec.LookPath, a runner that runs commands from the home
-// directory and runtime.GOOS.
+// OSEnv returns the real Env with Exe left empty. Commands run from the home
+// directory.
 func OSEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -76,10 +66,9 @@ func OSEnv() (Env, error) {
 	}, nil
 }
 
-// execRun returns a Run that runs commands without a shell, from dir home,
-// capturing their combined output. When ctx is done the command gets an
-// interrupt and, after waitDelay, is killed. A failure names the command and
-// carries its trimmed output, e.g. "claude mcp add-json: exit status 1: <output>".
+// execRun returns a Run that execs without a shell from home. When ctx is done
+// the command gets an interrupt and is killed after waitDelay. Errors name the
+// command and carry its trimmed output.
 func execRun(home string) func(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: name is an agent binary from LookPath, args are fixed by this package
@@ -104,13 +93,11 @@ func execRun(home string) func(ctx context.Context, name string, args ...string)
 }
 
 // ExePath picks the dash-cli path to register as the MCP command. It prefers
-// the "dash-cli" found on PATH when that is the same file as executable, so an
-// upgrade-stable symlink (e.g. /opt/homebrew/bin/dash-cli) is registered
-// rather than a versioned path behind it; otherwise it uses executable.
-//
-// It fails when the chosen path, with symlinks resolved, is temporary: inside
-// tempDir, under /tmp/ or /private/tmp/, or in a Go build cache ("go run").
-// The returned path is not resolved.
+// "dash-cli" on PATH when that is the same file as executable, so a stable
+// symlink (e.g. /opt/homebrew/bin/dash-cli) is registered instead of the
+// versioned path behind it. It fails when the resolved path is temporary
+// (inside tempDir, /tmp, /private/tmp or a "go run" build cache). The
+// returned path is not resolved.
 func ExePath(executable string, lookPath func(string) (string, error), tempDir string) (string, error) {
 	candidate := executable
 	if lp, err := lookPath("dash-cli"); err == nil && sameFile(lp, executable) {
@@ -129,10 +116,9 @@ func ExePath(executable string, lookPath func(string) (string, error), tempDir s
 	return candidate, nil
 }
 
-// goBuildDir matches the directory name "go run" builds into, e.g. go-build4242.
+// goBuildDir matches the directory "go run" builds into, e.g. go-build4242.
 var goBuildDir = regexp.MustCompile(`^go-build\d+$`)
 
-// inGoBuildDir reports whether any element of p is a Go build directory.
 func inGoBuildDir(p string) bool {
 	for _, elem := range strings.Split(p, string(filepath.Separator)) {
 		if goBuildDir.MatchString(elem) {
@@ -142,7 +128,6 @@ func inGoBuildDir(p string) bool {
 	return false
 }
 
-// sameFile reports whether a and b name the same existing file.
 func sameFile(a, b string) bool {
 	ia, err := os.Stat(a)
 	if err != nil {
@@ -155,8 +140,8 @@ func sameFile(a, b string) bool {
 	return os.SameFile(ia, ib)
 }
 
-// resolve returns p with symlinks resolved, or p cleaned when that fails
-// (e.g. p does not exist). An empty p stays empty.
+// resolve returns p with symlinks resolved, or cleaned when that fails. An
+// empty p stays empty.
 func resolve(p string) string {
 	if p == "" {
 		return ""
@@ -167,8 +152,8 @@ func resolve(p string) string {
 	return filepath.Clean(p)
 }
 
-// isUnder reports whether p is strictly inside dir. An empty dir (or "/")
-// contains nothing, so a missing tempDir never rejects every path.
+// isUnder reports whether p is strictly inside dir. An empty dir or "/"
+// contains nothing, so a missing tempDir rejects no path.
 func isUnder(p, dir string) bool {
 	dir = strings.TrimSuffix(dir, string(filepath.Separator))
 	return dir != "" && strings.HasPrefix(p, dir+string(filepath.Separator))
@@ -189,12 +174,10 @@ type Agent struct {
 // versionRE finds the first x.y.z version, with or without a "v" prefix.
 var versionRE = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)`)
 
-// Detect returns exactly three agents, claude, claude-desktop then opencode,
-// whether found or not. Claude Code and opencode are looked up on PATH,
-// Claude Desktop by its config directory (see detectDesktop). For a found
-// opencode it runs "opencode --version": the MCP server needs opencode v2 or
-// later, so an older or unknown version sets NoMCP. Detect never runs claude
-// and runs nothing for Claude Desktop; neither ever has NoMCP.
+// Detect returns the claude, claude-desktop and opencode agents in that
+// order, found or not; Claude Desktop is found by its config directory. The
+// only command it runs is "opencode --version": the MCP server needs opencode
+// v2, so an older or unknown version sets NoMCP.
 func Detect(ctx context.Context, env Env) []Agent {
 	claude := Agent{ID: claudeID, Name: "Claude Code", Path: lookPath(env, "claude")}
 	opencode := Agent{ID: opencodeID, Name: "opencode", Path: lookPath(env, "opencode")}
@@ -204,7 +187,6 @@ func Detect(ctx context.Context, env Env) []Agent {
 	return []Agent{claude, detectDesktop(env), opencode}
 }
 
-// lookPath returns the path of name on PATH, or "" when it is not found.
 func lookPath(env Env, name string) string {
 	p, err := env.LookPath(name)
 	if err != nil {
@@ -213,8 +195,8 @@ func lookPath(env Env, name string) string {
 	return p
 }
 
-// opencodeNoMCP returns why the MCP server can't be added to the opencode at
-// path, or "" when its version is 2 or later.
+// opencodeNoMCP returns why the opencode at path can't take the MCP server,
+// or "" for v2 and later.
 func opencodeNoMCP(ctx context.Context, env Env, path string) string {
 	const unknown = "MCP needs opencode v2, version unknown"
 	out, err := env.Run(ctx, path, "--version")
@@ -251,8 +233,8 @@ func (r Result) Failed() bool {
 // Install adds the MCP server (unless a.NoMCP is set) and then writes the
 // skill (unless a.NoSkill is set) for a found agent. The steps are
 // independent: an MCP failure still writes the skill. An agent that was not
-// found fails both steps without running or writing anything. A step whose context is already done fails
-// with an error wrapping ctx.Err() and does nothing.
+// found fails both steps without side effects, and a step whose ctx is
+// already done fails with ctx.Err() wrapped.
 func Install(ctx context.Context, env Env, a Agent) Result {
 	res := Result{Agent: a}
 	if a.Path == "" {
@@ -286,7 +268,6 @@ func Install(ctx context.Context, env Env, a Agent) Result {
 	return res
 }
 
-// addServer registers the dash-api MCP server through the agent's CLI.
 func addServer(ctx context.Context, env Env, a Agent) error {
 	if !filepath.IsAbs(env.Exe) {
 		return fmt.Errorf("dash-cli path %q is not absolute", env.Exe)
@@ -305,9 +286,9 @@ func addServer(ctx context.Context, env Env, a Agent) error {
 }
 
 // addClaudeServer replaces any user-scope dash-api entry with dash-cli's.
-// Claude has no "add or replace", so the old entry is removed first (a failed
-// remove, e.g. no such entry, is ignored). If the add then fails after a
-// successful remove, the error says so and gives the command to re-add it.
+// Claude has no "add or replace", so it removes first, ignoring a failed
+// remove. If the add fails after a successful remove, the error gives the
+// command to re-add it.
 func addClaudeServer(ctx context.Context, env Env, path string) error {
 	payload, err := json.Marshal(struct {
 		Type    string   `json:"type"`
@@ -330,18 +311,13 @@ func addClaudeServer(ctx context.Context, env Env, path string) error {
 		err, ServerName, ServerName, shellQuote(string(payload)))
 }
 
-// shellQuote quotes s for a POSIX shell: wrapped in single quotes, with each
-// embedded single quote closed, backslash-escaped and reopened.
+// shellQuote single-quotes s for a POSIX shell.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// skillPath returns the user-level SKILL.md path for the agent:
-//
-//   - Claude Code: $CLAUDE_CONFIG_DIR (must be absolute) or ~/.claude, then
-//     skills/dash-docs/SKILL.md.
-//   - opencode: $XDG_CONFIG_HOME when absolute, else ~/.config, then
-//     opencode/skills/dash-docs/SKILL.md.
+// skillPath returns skills/dash-docs/SKILL.md in the agent's user config
+// directory.
 func skillPath(env Env, a Agent) (string, error) {
 	var dir string
 	switch a.ID {
@@ -359,8 +335,8 @@ func skillPath(env Env, a Agent) (string, error) {
 	return filepath.Join(dir, "skills", SkillName, "SKILL.md"), nil
 }
 
-// claudeConfigDir returns Claude Code's config directory: $CLAUDE_CONFIG_DIR,
-// which must be absolute, or ~/.claude when it is unset.
+// claudeConfigDir returns $CLAUDE_CONFIG_DIR, which must be absolute, or
+// ~/.claude when it is unset.
 func claudeConfigDir(env Env) (string, error) {
 	dir := env.Getenv("CLAUDE_CONFIG_DIR")
 	switch {
@@ -372,9 +348,6 @@ func claudeConfigDir(env Env) (string, error) {
 	return dir, nil
 }
 
-// opencodeConfigDir returns opencode's global config directory:
-// $XDG_CONFIG_HOME/opencode when $XDG_CONFIG_HOME is absolute, else
-// ~/.config/opencode.
 func opencodeConfigDir(env Env) string {
 	return filepath.Join(xdgConfigHome(env), "opencode")
 }
@@ -388,8 +361,8 @@ func xdgConfigHome(env Env) string {
 	return base
 }
 
-// writeSkill writes the embedded skill to path, creating its directory and
-// overwriting an existing file (following it if it is a symlink).
+// writeSkill writes the embedded skill to path, creating its directory. An
+// existing file is overwritten, through a symlink if path is one.
 func writeSkill(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("create skill directory: %w", err)

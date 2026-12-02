@@ -1,5 +1,3 @@
-// Package fts implements "dash-cli fts": enable full-text search for a
-// docset.
 package fts
 
 import (

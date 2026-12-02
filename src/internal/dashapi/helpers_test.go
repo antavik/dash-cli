@@ -15,8 +15,6 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi/dashapitest"
 )
 
-// Helpers shared by the dashapi test files.
-
 func strPtr(s string) *string { return &s }
 
 func mustParseURL(t *testing.T, raw string) url.URL {
@@ -28,8 +26,7 @@ func mustParseURL(t *testing.T, raw string) url.URL {
 	return *u
 }
 
-// jsonOf marshals v for comparison and failure messages; nil pointers show
-// as null.
+// jsonOf marshals v for comparisons and messages, showing nil pointers as null.
 func jsonOf(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -39,8 +36,7 @@ func jsonOf(t *testing.T, v any) string {
 	return string(b)
 }
 
-// checkJSON compares got and want through their JSON form, which shows nil
-// pointers as null.
+// checkJSON compares got and want by their JSON form.
 func checkJSON(t *testing.T, got, want any) {
 	t.Helper()
 	if g, w := jsonOf(t, got), jsonOf(t, want); g != w {
@@ -66,9 +62,8 @@ func fakeAddr(t *testing.T, srv *dashapitest.Server) string {
 	return mustParseURL(t, srv.URL).Host
 }
 
-// rawClient returns a client on a plain httptest server that answers every
-// request with status and body. It serves synthetic bodies the captured
-// fixtures don't cover (control characters, notices, clipping).
+// rawClient returns a client on an httptest server that answers with status
+// and body, for synthetic bodies the fixtures don't cover.
 func rawClient(t *testing.T, status int, body string) *Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -80,8 +75,7 @@ func rawClient(t *testing.T, status int, body string) *Client {
 	return New(mustParseURL(t, srv.URL), nil)
 }
 
-// closedServerURL returns the URL of an httptest server that is already
-// closed: a real socket nobody listens on.
+// closedServerURL returns the URL of a closed httptest server: nobody listens.
 func closedServerURL(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.NotFoundHandler())
@@ -90,8 +84,7 @@ func closedServerURL(t *testing.T) string {
 	return raw
 }
 
-// fixtureBody returns the body of a dashapitest fixture: everything after
-// the "<status> <content-type>" header line.
+// fixtureBody returns a dashapitest fixture's body, without its header line.
 func fixtureBody(t *testing.T, name string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("dashapitest", "testdata", name)) //nolint:gosec // G304: names are fixture names chosen by the test
@@ -131,8 +124,7 @@ func asError(t *testing.T, err error) *Error {
 	return e
 }
 
-// checkErr asserts err is a *Error with kind and hint ("" for none) and
-// returns its Msg.
+// checkErr asserts err is a *Error with kind and hint ("" for none), returning Msg.
 func checkErr(t *testing.T, err error, kind Kind, hint string) string {
 	t.Helper()
 	e := asError(t, err)

@@ -7,19 +7,16 @@ import (
 	"unicode/utf8"
 )
 
-// Paginate returns the chunk of md that starts at rune index offset and fits in
-// maxBytes bytes of UTF-8, and the rune index of the next chunk, or nil when
-// the chunk reaches the end of md.
+// Paginate returns the chunk of md that starts at rune index offset and fits
+// in maxBytes bytes of UTF-8, and the rune index of the next chunk, or nil
+// when the chunk reaches the end of md. An offset at or past the end gives an
+// empty chunk; a negative offset or a maxBytes below one is an error.
 //
 // A chunk that does not reach the end is cut after its last blank line, else
-// after its last newline, else at the last rune that fits. A blank-line or
-// newline cut is used only if it keeps at least half of the bytes that fit.
-// A rune is never split; a single rune wider than maxBytes is taken whole, so
-// next is always greater than offset. Paginate knows nothing about Markdown:
-// a chunk may end inside a code block.
-//
-// An offset at or past the end gives an empty chunk and nil next. A negative
-// offset or a maxBytes below one is an error.
+// after its last newline, if the cut keeps at least half of the bytes that
+// fit; else at the last rune that fits. A rune is never split: one wider than
+// maxBytes is taken whole, so next > offset. Paginate ignores Markdown, so a
+// chunk may end inside a code block.
 func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err error) {
 	if offset < 0 {
 		return "", nil, fmt.Errorf("negative page offset %d", offset)
@@ -39,8 +36,6 @@ func Paginate(md string, offset, maxBytes int) (chunk string, next *int, err err
 	return chunk, &n, nil
 }
 
-// byteIndex returns the byte index of rune index i in s, or len(s) when s has
-// i runes or fewer.
 func byteIndex(s string, i int) int {
 	n := 0
 	for b := range s {
@@ -52,9 +47,6 @@ func byteIndex(s string, i int) int {
 	return len(s)
 }
 
-// fitEnd returns the byte length of the longest prefix of s, ending on a rune
-// boundary, that fits in maxBytes. If even the first rune does not fit, it is
-// taken whole. s is longer than maxBytes.
 func fitEnd(s string, maxBytes int) int {
 	end := 0
 	for b := range s {
@@ -69,9 +61,6 @@ func fitEnd(s string, maxBytes int) int {
 	return end
 }
 
-// cutEnd returns where to end chunk: after its last blank line, else after its
-// last newline, as long as the cut keeps at least half of chunk; else at its
-// end.
 func cutEnd(chunk string) int {
 	if i := strings.LastIndex(chunk, "\n\n"); i >= 0 && 2*(i+2) >= len(chunk) {
 		return i + 2

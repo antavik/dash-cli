@@ -17,43 +17,34 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dashapi"
 )
 
-// Discovery constants (design §5.2, §6.1).
+// Discovery timing (design §5.2, §6.1).
 const (
-	// pollEvery is the period of the probe after a launch.
+	// pollEvery is the probe period after a launch.
 	pollEvery = 200 * time.Millisecond
-	// pollFor is how long the poll waits for a launched Dash to answer.
+	// pollFor is how long to wait for a launched Dash to answer.
 	pollFor = 15 * time.Second
-	// latchFor is how long a failed discovery cycle keeps the next ones
-	// from running open or defaults.
+	// latchFor is how long a failed cycle blocks further open/defaults runs.
 	latchFor = 30 * time.Second
-	// healthFor is how long a passed health check lets the probe skip the
-	// next one on the same port.
+	// healthFor is how long a passed health check is trusted for its port.
 	healthFor = 60 * time.Second
 )
 
-// bundleIDs are Dash's two bundle IDs, the direct download first, then
-// Setapp's. Launch tries both in this order; setup uses the Setapp one only
-// when Setapp Dash is installed (see prefBundles).
+// bundleIDs are the direct-download and Setapp bundle IDs, in launch order.
+// Setup uses the Setapp one only when Setapp Dash is installed.
 var bundleIDs = [...]string{"com.kapeli.dashdoc", "com.kapeli.dash-setapp"}
 
 // prefKey is the Dash preference that turns the API server on.
 const prefKey = "DHAPIServerEnabled"
 
-// apiOffAdvice ends the poll and no-launch messages when AutoSetup is off:
-// discovery then never reads the pref, so an API that is off in Dash's
-// settings shows only as a Dash that does not answer.
+// apiOffAdvice is appended without AutoSetup: discovery then never reads the
+// pref, so a disabled API looks like a Dash that does not answer.
 const apiOffAdvice = " If Dash's API is off, -auto-setup lets dash-cli turn it on."
 
-// resolve returns the client for this operation: the override's in override
-// mode (no status file, no health check, no Runner call), else the client a
-// probe found, else the one the discovery cycle found. skipped reports that
-// the probe that found the client trusted the health cache. When ctx has
-// ended, the error is ctx's.
-//
-// The cycle runs under the semaphore, one at a time: a caller that waited
-// for it probes again first, since the cycle before may have found Dash.
-// Within latchFor of a failed cycle, a caller that still finds no Dash fails
-// at once, with no Runner call, and gets the error of that cycle.
+// resolve returns the override client in override mode, else the client a
+// probe or a discovery cycle finds; skipped reports that the probe trusted the
+// health cache. Cycles run one at a time under the semaphore, and a caller
+// that waited probes again first, since the previous cycle may have found
+// Dash. Within latchFor of a failed cycle, callers fail at once with its error.
 func (s *Service) resolve(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	if s.override != nil {
 		return s.override, false, nil
@@ -81,12 +72,10 @@ func (s *Service) resolve(ctx context.Context) (c *dashapi.Client, skipped bool,
 	return s.discover(ctx)
 }
 
-// discover enables the API (only with AutoSetup), launches and waits. It
-// returns a client once Dash answers, and whether the probe that found it
-// skipped the health check. A *dashapi.Error from the Runner ends the cycle
-// unchanged; once ctx has ended, the error is ctx's, whatever the Runner
-// returned (a killed process reports only its exit status). Every other
-// failure trips the latch (see fail). The caller holds the semaphore.
+// discover enables the API (only with AutoSetup), launches Dash and waits for
+// it. Runner *dashapi.Errors pass through; once ctx has ended the error is
+// ctx's whatever the Runner returned (a killed process reports only its exit
+// status). Other failures trip the latch. The caller holds the semaphore.
 func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	wrote, err := s.setup(ctx)
 	if err != nil {
@@ -118,8 +107,6 @@ func (s *Service) discover(ctx context.Context) (c *dashapi.Client, skipped bool
 	return nil, false, s.fail(msg)
 }
 
-// offAdvice returns the advice that ends the poll and no-launch messages:
-// apiOffAdvice without AutoSetup, else "".
 func (s *Service) offAdvice() string {
 	if s.opts.AutoSetup {
 		return ""
@@ -127,28 +114,22 @@ func (s *Service) offAdvice() string {
 	return apiOffAdvice
 }
 
-// fail trips the latch and returns the Unavailable error of a failed cycle,
-// which latched calls repeat. The caller holds the semaphore.
+// fail trips the latch and returns the cycle's error, which latched calls
+// repeat. The caller holds the semaphore.
 func (s *Service) fail(msg string) *dashapi.Error {
 	s.latchedUntil = time.Now().Add(latchFor)
 	s.latchErr = unavailable(msg)
 	return s.latchErr
 }
 
-// unavailable returns an Unavailable error that tells the user to start
-// Dash or enable its API.
 func unavailable(msg string) *dashapi.Error {
 	return &dashapi.Error{Kind: dashapi.Unavailable, Msg: msg, Hint: dashapi.HintEnableDash}
 }
 
-// setup enables the API pref, and runs no command at all without AutoSetup
-// (design §6.1): changing Dash's settings needs the user's consent. With
-// it, setup reads the pref of each of prefBundles, then writes it, in the
-// same order, to each bundle whose read is not enabled. The end state is
-// Python's, which writes both bundles: every bundle setup uses has the pref
-// on, so whichever edition open launches answers. Deciding per bundle keeps
-// an enabled pref in one edition from hiding an off pref in the other.
-// wrote reports that a write succeeded.
+// setup enables the API pref. Without AutoSetup it runs nothing, since
+// changing Dash's settings needs the user's consent (design §6.1). It reads
+// the pref of each of prefBundles and writes it where it is off: deciding per
+// bundle keeps one edition's enabled pref from hiding the other's disabled one.
 func (s *Service) setup(ctx context.Context) (wrote bool, err error) {
 	if !s.opts.AutoSetup {
 		return false, nil
@@ -180,11 +161,9 @@ func (s *Service) setup(ctx context.Context) (wrote bool, err error) {
 	return wrote, nil
 }
 
-// prefBundles returns the bundles whose pref setup reads and writes:
-// com.kapeli.dashdoc, then com.kapeli.dash-setapp only when Setapp Dash is
-// installed, that is when os.Stat of one of Options.SetappApps succeeds.
-// The Python server uses both always; skipping a Setapp Dash that is not
-// there keeps setup from creating a stray com.kapeli.dash-setapp entry.
+// prefBundles returns com.kapeli.dashdoc, plus com.kapeli.dash-setapp only
+// when one of Options.SetappApps exists. Python always uses both; skipping an
+// absent Setapp Dash avoids creating a stray com.kapeli.dash-setapp entry.
 func (s *Service) prefBundles() []string {
 	for _, app := range s.opts.SetappApps {
 		if _, err := os.Stat(app); err == nil {
@@ -194,8 +173,7 @@ func (s *Service) prefBundles() []string {
 	return bundleIDs[:1]
 }
 
-// prefEnabled reports whether the output of a successful defaults read
-// means on: YES, 1 or true, in any case, around any space. Dash's own
+// prefEnabled reports whether defaults read output means on. Dash's own
 // toggle stores a boolean, which defaults prints as 1 or 0.
 func prefEnabled(out []byte) bool {
 	switch strings.ToLower(strings.TrimSpace(string(out))) {
@@ -205,9 +183,8 @@ func prefEnabled(out []byte) bool {
 	return false
 }
 
-// launch opens Dash in the background, trying each bundle ID in turn.
-// launched reports that an open exited 0, which it also does when Dash
-// already runs.
+// launch opens Dash in the background, trying each bundle ID in turn. open
+// also exits 0 when Dash is already running.
 func (s *Service) launch(ctx context.Context) (launched bool, err error) {
 	for _, id := range bundleIDs {
 		out, err := s.opts.Runner.Run(ctx, "open", "-g", "-j", "-b", id)
@@ -222,9 +199,9 @@ func (s *Service) launch(ctx context.Context) (launched bool, err error) {
 	return false, nil
 }
 
-// runErr returns the error that ends the cycle after a Runner call that
-// returned err: ctx's once it has ended, a *dashapi.Error unchanged, else
-// nil (a plain failure is an answer: disabled, or not installed).
+// runErr returns the error that ends the cycle after a Runner call: ctx's
+// once it has ended, a *dashapi.Error unchanged, else nil (a plain failure is
+// an answer: disabled, or not installed).
 func runErr(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
@@ -239,10 +216,9 @@ func runErr(ctx context.Context, err error) error {
 	return nil
 }
 
-// poll probes every pollEvery until Dash answers, for up to pollFor or
-// until ctx ends. skipped is the answering probe's: a caller outside the
-// semaphore may have filled the health cache meanwhile. It logs one step
-// poll_start and one step poll with its result; its probes log nothing.
+// poll probes every pollEvery until Dash answers, pollFor passes or ctx ends.
+// skipped comes from the answering probe, since a caller outside the
+// semaphore may have filled the health cache meanwhile.
 func (s *Service) poll(ctx context.Context) (c *dashapi.Client, skipped bool, err error) {
 	s.step(ctx, "poll_start", nil)
 	deadline := time.Now().Add(pollFor)
@@ -271,11 +247,9 @@ func (s *Service) poll(ctx context.Context) (c *dashapi.Client, skipped bool, er
 	}
 }
 
-// probe reads the status file and checks health. ok=false means "start the
-// discovery cycle". skipped reports that the health check was skipped
-// because the same port passed it less than healthFor ago. A passed check
-// refreshes the health cache entry and a failed one clears it. logSteps
-// logs the probe's steps; the poll's probes pass false.
+// probe reads the status file and checks health; ok=false means "start
+// discovery". skipped reports that the port passed a check within healthFor,
+// so none was made.
 func (s *Service) probe(ctx context.Context, logSteps bool) (c *dashapi.Client, skipped, ok bool) {
 	step := func(name string, err error, attrs ...slog.Attr) {
 		if logSteps {
@@ -301,32 +275,26 @@ func (s *Service) probe(ctx context.Context, logSteps bool) (c *dashapi.Client, 
 	return c, false, true
 }
 
-// healthCached reports whether port passed GET /health less than healthFor
-// ago.
 func (s *Service) healthCached(port int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return port == s.healthyPort && time.Since(s.healthyAt) < healthFor
 }
 
-// rememberHealth records that port passed GET /health now.
 func (s *Service) rememberHealth(port int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.healthyPort, s.healthyAt = port, time.Now()
 }
 
-// forgetHealth clears the health cache entry, so the next probe checks
-// health.
 func (s *Service) forgetHealth() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.healthyPort, s.healthyAt = 0, time.Time{}
 }
 
-// readPort returns the API port in Dash's status.json, which Dash 8.2
-// writes as exactly {"port":N}. The file outlives Dash, so a port from it
-// says nothing about whether Dash is up.
+// readPort returns the port in Dash's status.json ({"port":N} in Dash 8.2).
+// The file outlives Dash, so the port says nothing about whether Dash is up.
 func readPort(path string) (int, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: the path is Dash's status file, set by the caller
 	if err != nil {
@@ -344,11 +312,9 @@ func readPort(path string) (int, error) {
 	return st.Port, nil
 }
 
-// maxOutput caps the Runner output a discovery step logs.
+// maxOutput caps, in bytes, the Runner output a discovery step logs.
 const maxOutput = 512
 
-// outputAttr is the output attr of a step that ran a command: its combined
-// output, trimmed, cut to maxOutput bytes, through Printable.
 func outputAttr(out []byte) slog.Attr {
 	out = bytes.TrimSpace(out)
 	if len(out) > maxOutput {
@@ -357,7 +323,6 @@ func outputAttr(out []byte) slog.Attr {
 	return slog.String("output", dashapi.Printable(string(out)))
 }
 
-// step logs one discovery step at Debug, with its error when it failed.
 func (s *Service) step(ctx context.Context, name string, err error, attrs ...slog.Attr) {
 	attrs = append(attrs, slog.String("discovery_step", name))
 	if err != nil {

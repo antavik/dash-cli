@@ -1,4 +1,3 @@
-// Package docsets implements "dash-cli docsets": list the installed docsets.
 package docsets
 
 import (

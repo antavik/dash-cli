@@ -11,10 +11,8 @@ var (
 	_ = SearchResponse{Results: []SearchResult{}, Message: nil}
 )
 
-// Expected JSON keys and their order follow the pydantic models in the
-// Python server.py: DocsetResult(name, identifier, platform,
-// full_text_search, notice) and SearchResult(name, type, platform, load_url,
-// docset, description, language, tags).
+// JSON keys and their order follow the pydantic models DocsetResult and
+// SearchResult in the Python server.py.
 func TestPublicTypesMarshalWithPythonKeys(t *testing.T) {
 	tests := []struct {
 		name string

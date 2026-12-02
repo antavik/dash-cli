@@ -1,4 +1,3 @@
-// Package search implements "dash-cli search": search docsets and snippets.
 package search
 
 import (
@@ -38,8 +37,7 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	}
 
 	in := dash.SearchInput{Query: a.Sub, DocsetIdentifiers: docsets.String()}
-	// Only a given -limit reaches the Service, so it can reject one out of
-	// range; without it the Service uses its default.
+	// Only a given -limit reaches the Service, which validates it or defaults.
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "limit" {
 			in.MaxResults = limit

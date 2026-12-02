@@ -65,10 +65,9 @@ func TestPageAcceptsLoopbackLiterals(t *testing.T) {
 	}
 }
 
-// Page refuses any target but plain http to one of the two loopback IP
-// literals with a canonical decimal port, before sending anything. dash.Check
-// normalizes localhost to 127.0.0.1, so Page sees only literals (design
-// §10.2, phase 2: the backstop behind Check).
+// Page refuses any target but plain http to a loopback IP literal with a
+// canonical decimal port, before sending. It backs up dash.Check, which
+// normalizes localhost to 127.0.0.1 (design §10.2, phase 2).
 func TestPageRefusesNonLoopbackTarget(t *testing.T) {
 	const path = "/Dash/abcd/index.html"
 	tests := []struct {
@@ -83,9 +82,8 @@ func TestPageRefusesNonLoopbackTarget(t *testing.T) {
 		{"[::]", pageTarget("[::]:50810", path, "")},
 		{"IPv4-mapped loopback", pageTarget("[::ffff:127.0.0.1]:50810", path, "")},
 		{"trailing dot", pageTarget("127.0.0.1.:50810", path, "")},
-		// A zone on the accepted literal: netip.ParseAddr("::1%lo0") parses
-		// and IsLoopback() is true, so a zone-blind check would let it pass.
-		// url.Parse stores the zone unescaped in Host.
+		// netip.ParseAddr("::1%lo0") is loopback, so a zone-blind check
+		// would pass it; url.Parse keeps the zone unescaped in Host.
 		{"zone on ::1", pageTarget("[::1%lo0]:50810", path, "")},
 		{"zone on link-local", pageTarget("[fe80::1%en0]:50810", path, "")},
 		{"10.0.0.1", pageTarget("10.0.0.1:50810", path, "")},
@@ -111,8 +109,7 @@ func TestPageRefusesNonLoopbackTarget(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Every port of the in-memory fake answers, so any request that
-			// goes out is recorded, whatever its host.
+			// Every in-memory port answers, so any request sent is recorded.
 			tr := dashapitest.NewTransport(t, dashapitest.DefaultHandlers())
 			c := New(mustParseURL(t, "http://127.0.0.1:50001"), tr)
 

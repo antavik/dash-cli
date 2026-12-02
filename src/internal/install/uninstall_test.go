@@ -28,7 +28,6 @@ func failRun(t *testing.T) func(context.Context, string, ...string) ([]byte, err
 	}
 }
 
-// writeTestFile creates path's directory and writes data with mode perm.
 func writeTestFile(t *testing.T, path, data string, perm os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {

@@ -24,9 +24,8 @@ func onNthOpen(f *fakeDash, fn func(n int32)) {
 	f.runner.OnRun(openDashdoc, func(context.Context) { fn(n.Add(1)) })
 }
 
-// dashUpAfter makes statusPort answer delay from now. status.json already
-// names statusPort (launchOptions wrote it), so nothing writes the file
-// while concurrent callers read it.
+// dashUpAfter makes statusPort answer after delay. status.json already names
+// statusPort, so concurrent callers never see it rewritten.
 func dashUpAfter(f *fakeDash, delay time.Duration) {
 	time.AfterFunc(delay, func() { f.tr.SetPort(statusPort) })
 }
@@ -37,10 +36,9 @@ type callResult struct {
 	end time.Time
 }
 
-// TestLatch checks that every failed cycle trips the latch: for the next
-// 30s a call still fails Unavailable, at once and with no Runner call; after
-// 30s the full cycle runs again. The one exception, a *dashapi.Error from the
-// Runner, is TestRunnerErrorDoesNotLatch.
+// TestLatch checks that a failed cycle trips the latch: for 30s the next call
+// fails Unavailable at once with no Runner call, then the full cycle runs
+// again. TestRunnerErrorDoesNotLatch covers the one exception.
 func TestLatch(t *testing.T) {
 	causes := []struct {
 		name                  string
@@ -69,8 +67,7 @@ func TestLatch(t *testing.T) {
 			cycle: []string{openDashdoc, openSetapp},
 		},
 		{
-			// launchOptions leaves Setapp Dash not installed: only the
-			// direct download's pref is read and written.
+			// Setapp Dash is not installed: only the direct download's pref is used.
 			name:       "fail fast: prefs written, neither Dash installed",
 			autoLaunch: true, autoSetup: true,
 			script: func(r *FakeRunner) {
@@ -154,8 +151,6 @@ func TestLatchedProbeFindsDash(t *testing.T) {
 	})
 }
 
-// TestLatchRerunSucceeds checks that the cycle after the latch expires is a
-// full one that can find Dash.
 func TestLatchRerunSucceeds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -235,9 +230,8 @@ func TestOpTimeoutWaitingForSemaphore(t *testing.T) {
 		wg.Go(func() { _, _ = listDocsets(t.Context(), s) })
 		time.Sleep(100 * time.Millisecond) // the first caller is in open
 
-		// Two waiters, one after the other, while the holder still hangs. A
-		// waiter that gave up must not release a token it never took: else
-		// the second one would take the semaphore and run its own cycle.
+		// Two sequential waiters while the holder hangs: a waiter that gave up must
+		// not release a token it never took, or the second would run its own cycle.
 		type waiterResult struct {
 			err     error
 			elapsed time.Duration
@@ -265,9 +259,8 @@ func TestOpTimeoutWaitingForSemaphore(t *testing.T) {
 }
 
 // TestRunnerErrorDoesNotLatch checks that a *dashapi.Error from the Runner
-// (the UnsupportedRunner off darwin) does not trip the latch: the next call,
-// at once, runs the cycle again and fails with the Runner's error, not the
-// latch's Unavailable with HintEnableDash (design §6.1 diagram, §7.2).
+// (UnsupportedRunner off darwin) does not trip the latch, so the next call
+// fails with the Runner's error again, not HintEnableDash (design §6.1, §7.2).
 func TestRunnerErrorDoesNotLatch(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -305,9 +298,8 @@ func TestRunnerErrorDoesNotLatch(t *testing.T) {
 	}
 }
 
-// TestSuccessfulCycleDoesNotLatch checks that only a failed cycle trips the
-// latch: after a cycle that found Dash, Dash quits, and the next call
-// launches it again.
+// TestSuccessfulCycleDoesNotLatch checks that after a cycle that found Dash,
+// Dash quitting makes the next call launch it again.
 func TestSuccessfulCycleDoesNotLatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -331,8 +323,7 @@ func TestSuccessfulCycleDoesNotLatch(t *testing.T) {
 	})
 }
 
-// TestConcurrentDiscovery checks that concurrent callers with Dash down run
-// one discovery cycle between them.
+// TestConcurrentDiscovery checks that concurrent callers share one cycle.
 func TestConcurrentDiscovery(t *testing.T) {
 	const callers = 10
 	tests := []struct {
@@ -385,9 +376,8 @@ func TestConcurrentDiscovery(t *testing.T) {
 	}
 }
 
-// TestWaiterProbesAgain checks that a caller that took the semaphore after
-// another cycle found Dash probes first, and so runs nothing and polls
-// nothing.
+// TestWaiterProbesAgain checks that a caller that gets the semaphore after
+// another cycle found Dash probes first, so it runs and polls nothing.
 func TestWaiterProbesAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)

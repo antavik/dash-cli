@@ -1,7 +1,6 @@
 // Package dashapi is a client for Dash's local HTTP API. client.go holds the
-// transport. Every other file covers one endpoint and is named after its
-// path, e.g. docsets_list.go for GET /docsets/list; errors.go holds the error
-// model shared by all of them.
+// transport and errors.go the shared error model; each other file covers the
+// endpoint it is named after, e.g. docsets_list.go for GET /docsets/list.
 package dashapi
 
 // Kind classifies an Error and decides the process exit code. The zero value
@@ -33,8 +32,7 @@ func (k Kind) ExitCode() int {
 	}
 }
 
-// Hints tell the caller what to do next. They are set where the error is
-// created; facts about the situation go in Error.Msg.
+// Hints tell the caller what to do next; facts go in Error.Msg.
 const (
 	HintUseSearchURL   = "Use a load_url returned by a search (`search_documentation` / `dash-cli search`)."
 	HintEnableDash     = "Enable Dash → Settings → Integration (restart Dash if just enabled). Is Dash installed? Run with `-v` to see discovery steps."
@@ -48,8 +46,7 @@ const (
 	HintFTSUnsupported = "This docset does not support full-text search; its `full_text_search` is \"not supported\"."
 )
 
-// Error is the only error type the client returns, apart from the caller's
-// context.Canceled.
+// Error is the only error type the client returns, besides context.Canceled.
 type Error struct {
 	Kind Kind
 	Msg  string
@@ -63,8 +60,7 @@ func (e *Error) Error() string { return e.Msg }
 // Unwrap returns the underlying cause, if any.
 func (e *Error) Unwrap() error { return e.Err }
 
-// Text returns Msg, plus " " + Hint when Hint is set. This is the value of
-// the Error field of the dash Out types.
+// Text returns Msg, plus " " + Hint if set: the Error field of the dash Out types.
 func (e *Error) Text() string {
 	if e.Hint == "" {
 		return e.Msg

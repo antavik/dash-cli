@@ -2,38 +2,34 @@ BINARY := dash-cli
 PKG    := ./src
 DIST   := dist
 
-# Coverage profile written by "make test". Override: make test COVERAGE_FILE=cover.out
+# Coverage profile written by "make test".
 COVERAGE_FILE := coverage.out
-# "make test" fails when total coverage drops below this percentage. Raise it
-# as tests land; never lower it to get a change through.
+# Minimum total coverage (%) for "make test". Raise it as tests land; never
+# lower it to get a change through.
 COVERAGE_MIN := 85
 
-# Release targets, built with CGO off. Dash runs only on macOS; the Linux
-# builds are for the -api-url mode.
+# Release targets (CGO off). Dash is macOS-only; Linux builds serve -api-url.
 PLATFORMS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64
 
-# The tag without its "v", matching the version Homebrew passes to the build.
-# Off a tag it reads like 1.2.3-4-gabcdef0, or a bare commit hash before the
-# first tag, with "-dirty" when the tree has changes. Override: make VERSION=1.2.3
+# The tag without its "v", as Homebrew passes it. Off a tag: 1.2.3-4-gabcdef0,
+# or a bare hash before the first tag, plus "-dirty" for uncommitted changes.
 ifndef VERSION
 VERSION := $(or $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//'),dev)
 endif
 
 LDFLAGS := -X main.version=$(VERSION)
 
-# Release builds leave debug data out of the binary: -s drops the symbol
-# table, -w the DWARF debug info, -trimpath the local file paths.
+# -s and -w strip the symbol table and DWARF info; -trimpath drops local paths.
 RELEASE_FLAGS := -trimpath -ldflags "-s -w $(LDFLAGS)"
 
-# Pinned and built with the local Go, so it always understands go.mod's Go
-# version. Override with an installed binary: make lint GOLANGCI_LINT=golangci-lint
+# Pinned and built with the local Go, so it understands go.mod's Go version.
+# To use an installed binary: make lint GOLANGCI_LINT=golangci-lint
 GOLANGCI_LINT_VERSION := v2.14.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 GOVULNCHECK_VERSION := v1.8.0
 GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# Prints a blank line and a "==> title" header, so each step of a target
-# stands out in the output. Use: $(SECTION) "title"
+# Prints a "==> title" step header. Use: $(SECTION) "title"
 SECTION := @printf '\n==> %s\n'
 
 SHA256 := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
@@ -86,9 +82,8 @@ fmt: ## Format the code
 fuzz: ## Fuzz the load_url policy for 60 s
 	go test ./src/internal/dash -run '^$$' -fuzz FuzzCheck -fuzztime 60s
 
-# --numeric-owner keeps the builder's user and group names out of the archives
-# (bsdtar and GNU tar both accept it); --no-xattrs and COPYFILE_DISABLE keep
-# macOS metadata out.
+# --numeric-owner (bsdtar and GNU tar) keeps the builder's user and group out
+# of the archives; --no-xattrs and COPYFILE_DISABLE keep macOS metadata out.
 dist: ## Build release archives and checksums.txt into dist/
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)

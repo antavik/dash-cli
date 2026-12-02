@@ -9,8 +9,6 @@ import (
 	"github.com/antavik/dash-cli/src/internal/dash"
 )
 
-// loadDocumentationPageSchema is the input schema: Python's load_url plus
-// descriptions, offset and format.
 var loadDocumentationPageSchema = json.RawMessage(`{
 	"type": "object",
 	"properties": {
@@ -22,8 +20,6 @@ var loadDocumentationPageSchema = json.RawMessage(`{
 	"additionalProperties": true
 }`)
 
-// loadDocumentationPageDescription is the Python text, verbatim, plus the
-// additive suffix.
 const loadDocumentationPageDescription = "\n" +
 	"    Load a documentation page from a load_url returned by search_documentation.\n" +
 	"\n" +
@@ -39,15 +35,11 @@ const loadDocumentationPageDescription = "\n" +
 	"set to next_offset for the next chunk. " +
 	"format (optional) selects the text block: json or markdown (md); without it, the server's -format (json unless set)."
 
-// loadDocumentationPageIn holds the tool's arguments. A missing offset is 0,
-// the schema default.
 type loadDocumentationPageIn struct {
 	LoadURL string `json:"load_url"`
 	Offset  int    `json:"offset"`
 }
 
-// loadDocumentationPageTool describes load_documentation_page. It is
-// read-only when discovery cannot change Dash's settings.
 func loadDocumentationPageTool(readOnly bool) *mcp.Tool {
 	return &mcp.Tool{
 		Name:        "load_documentation_page",
@@ -57,7 +49,6 @@ func loadDocumentationPageTool(readOnly bool) *mcp.Tool {
 	}
 }
 
-// loadDocumentationPage maps the call to Service.LoadPage.
 func loadDocumentationPage(svc *dash.Service) func(context.Context, loadDocumentationPageIn) (dash.DocumentationPage, error) {
 	return func(ctx context.Context, in loadDocumentationPageIn) (dash.DocumentationPage, error) {
 		return svc.LoadPage(ctx, in.LoadURL, in.Offset)

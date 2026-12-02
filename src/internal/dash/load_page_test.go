@@ -92,15 +92,13 @@ func TestLoadPageNegativeOffset(t *testing.T) {
 	}
 }
 
-// longLoadURL is a load_url on the big page that Check accepts (it takes
-// any query string) and whose envelope is well above the page budgets the
-// boundary tests use.
+// longLoadURL is a big-page load_url that Check accepts (any query is fine)
+// and whose envelope far exceeds the boundary tests' page budgets.
 var longLoadURL = docURL(bigPath + "?q=" + strings.Repeat("a", 400))
 
-// pageEnvelope is the envelope LoadPage takes off the budget: exactly the
-// estimate of the empty DocumentationPage carrying the load_url (design
-// §11). The boundary rows below pin this definition, so LoadPage must not
-// add other fields to it.
+// pageEnvelope is the envelope LoadPage takes off the budget: the estimate of
+// an empty DocumentationPage carrying the load_url (design §11). The boundary
+// rows pin this, so LoadPage must not add other fields to it.
 func pageEnvelope(loadURL string) int {
 	return estimate(DocumentationPage{LoadURL: loadURL})
 }
@@ -144,11 +142,10 @@ func TestLoadPageEnvelopeTooLarge(t *testing.T) {
 	}
 }
 
-// TestLoadPageSizeAfterEnvelope checks that the page size is
-// (s.budget - envelope) * 4 bytes, just above the boundary: one token over
-// the envelope gives 4-byte chunks, 25 tokens over gives 100-byte chunks.
-// A page size without the envelope taken off would be about 4*envelope
-// bytes larger.
+// TestLoadPageSizeAfterEnvelope checks that the page size is (s.budget -
+// envelope) * 4 bytes just above the boundary: 1 token over gives 4-byte
+// chunks, 25 over gives 100-byte chunks. Without the envelope taken off,
+// chunks would be about 4*envelope bytes larger.
 func TestLoadPageSizeAfterEnvelope(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -336,11 +333,10 @@ func TestLoadPageFragment(t *testing.T) {
 	}
 }
 
-// pageStub serves body as a text/html page for path and passes every other
-// request on to rt. It stands in for a doc server page with control
-// characters, which no captured fixture has, and for a page that changes or
-// goes away between calls: a test may set body and status between LoadPage
-// calls. status 0 means 200. It counts the requests for path.
+// pageStub serves body as a text/html page for path and passes other requests
+// to rt. It stands in for pages no fixture has (control characters) and pages
+// that change or vanish between calls: tests may set body and status between
+// LoadPage calls (status 0 means 200). It counts requests for path.
 type pageStub struct {
 	rt     http.RoundTripper
 	path   string
@@ -491,10 +487,9 @@ func TestLoadPageCanceled(t *testing.T) {
 // The page cache tests below (design §10.1) read a page in chunks through one
 // Service and count the conversions LoadPage runs through s.markdown.
 
-// countConversions wraps s.markdown and returns the number of conversions
-// run through it so far. LoadPage returns only after s.markdown does, and
-// the test reads the counter only between calls, so a plain counter is
-// enough.
+// countConversions wraps s.markdown and returns its conversion counter. A
+// plain int is enough: LoadPage returns only after s.markdown does, and tests
+// read it only between calls.
 func countConversions(s *Service) *int {
 	n := new(int)
 	convert := s.markdown
@@ -521,17 +516,15 @@ func stubPageHTML(n int, word string) string {
 	return b.String()
 }
 
-// smallChunks sets s.budget so loadURL is read in chunks of at most 100
-// bytes.
+// smallChunks sets s.budget so loadURL is read in chunks of at most 100 bytes.
 func smallChunks(s *Service, loadURL string) {
 	s.budget = pageEnvelope(loadURL) + 25
 }
 
-// TestLoadPageCacheConvertsOnce reads every chunk of the big page through
-// one Service: the page is converted once, yet every call still sends the
-// page request (the fetched body is the freshness check), and the chunks
-// join to the whole Markdown. After the last chunk the cache is empty, so a
-// new read of chunk 0 converts again.
+// TestLoadPageCacheConvertsOnce reads every big-page chunk through one
+// Service: one conversion, yet each call still fetches the page (the body is
+// the freshness check), and the chunks join to the whole Markdown. After the
+// last chunk the cache is empty, so re-reading chunk 0 converts again.
 func TestLoadPageCacheConvertsOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -626,10 +619,9 @@ func TestLoadPageCacheSingleChunk(t *testing.T) {
 	})
 }
 
-// TestLoadPageCacheBodyChanged checks that a page that changed between two
-// chunks is converted again: the body has the same length, so only its
-// digest tells it from the cached one, and the second chunk comes from the
-// new body.
+// TestLoadPageCacheBodyChanged checks that a page changed between chunks is
+// converted again and the next chunk comes from the new body. The lengths are
+// equal, so only the digest tells the bodies apart.
 func TestLoadPageCacheBodyChanged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -808,10 +800,9 @@ func TestLoadPageCacheOtherKeyKeepsEntry(t *testing.T) {
 	})
 }
 
-// TestLoadPageMarkdownError checks that a failed conversion keeps today's
-// error contract (Failed, an internal error message, an Error log record)
-// and caches nothing: the next call converts again, and from then on the
-// cache works.
+// TestLoadPageMarkdownError checks that a failed conversion returns Failed with
+// an internal error message and an Error log record, and caches nothing, so
+// the next call converts again and caching then works.
 func TestLoadPageMarkdownError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)
@@ -873,9 +864,8 @@ func TestLoadPageMarkdownError(t *testing.T) {
 }
 
 // TestLoadPageLoadURLPrintable checks that the echoed LoadURL goes through
-// dashapi.Printable on success, on a page failure and on a Check rejection
-// (audit A-102). The fragment is not path-checked, so a bidi override there
-// reaches a successful load.
+// dashapi.Printable on success, page failure and Check rejection (audit
+// A-102). The fragment is not path-checked, so a bidi override there loads.
 func TestLoadPageLoadURLPrintable(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -917,10 +907,9 @@ func TestLoadPageLoadURLPrintable(t *testing.T) {
 	}
 }
 
-// TestLoadPageTooComplex checks that a page the converter would take
-// quadratic time or unbounded memory on (A-102) fails as Failed with a
-// fixed message instead of "internal error", and that nothing is cached:
-// the next call converts again.
+// TestLoadPageTooComplex checks that a page the converter would take quadratic
+// time or unbounded memory on (A-102) fails as Failed with a fixed message,
+// not "internal error", and caches nothing.
 func TestLoadPageTooComplex(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeDash(t, nil)

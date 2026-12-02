@@ -13,17 +13,15 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// Claude Desktop has no CLI: dash-cli edits claude_desktop_config.json itself,
-// touching only mcpServers["dash-api"]. The app writes its own keys into the
-// same file and may rewrite it while running, hence the Note to quit it first
-// and the re-read before every write.
+// Claude Desktop has no CLI, so dash-cli edits its config file directly and
+// touches only mcpServers["dash-api"]. The app may rewrite the file while it
+// runs, hence the Note to quit it first and the re-read before every write.
 const (
 	desktopName        = "Claude Desktop"
 	desktopConfigFile  = "claude_desktop_config.json"
 	desktopSkillReason = "skills come from your claude.ai account"
 	desktopNoteText    = "quit Claude Desktop before continuing"
 
-	// desktopServersKey is the top-level key holding Claude Desktop's servers.
 	desktopServersKey = "mcpServers"
 	desktopServersPtr = "/" + desktopServersKey
 	desktopServerPtr  = desktopServersPtr + "/" + ServerName
@@ -38,18 +36,16 @@ type patchOp struct {
 	Value any    `json:"value,omitempty"`
 }
 
-// desktopEntry is dash-cli's stdio server entry in Claude Desktop's config.
-// Claude Desktop takes no "type"; the command must be absolute (the app has
-// no shell PATH).
+// desktopEntry is dash-cli's server entry. Claude Desktop takes no "type",
+// and the command must be absolute because the app has no shell PATH.
 type desktopEntry struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
 }
 
-// detectDesktop returns Claude Desktop, found when its config directory
-// exists: ~/Library/Application Support/Claude on darwin, Claude under
-// xdgConfigHome on linux; never on any other GOOS. Path is the config file in
-// that directory, which need not exist yet. Nothing is run or created.
+// detectDesktop finds Claude Desktop by its config directory: ~/Library/
+// Application Support/Claude on darwin, Claude under xdgConfigHome on linux,
+// none elsewhere. Path is the config file, which need not exist yet.
 func detectDesktop(env Env) Agent {
 	a := Agent{ID: desktopID, Name: desktopName, NoSkill: desktopSkillReason, Note: desktopNoteText}
 	var base string
@@ -68,11 +64,10 @@ func detectDesktop(env Env) Agent {
 	return a
 }
 
-// addDesktopServer sets mcpServers["dash-api"] in Claude Desktop's config file
-// at path to {"command": exe, "args": ["mcp"]}, removing any existing dash-api
-// entries first and leaving every other byte as it was. A missing file is
-// created (0600, never through an existing path such as a dangling symlink);
-// an empty one counts as {}. A file failing checkDesktopConfig is left alone.
+// addDesktopServer replaces every mcpServers["dash-api"] entry in the config
+// at path with dash-cli's, leaving all other bytes as they were. A missing
+// file is created 0600 (never through a dangling symlink), an empty one
+// counts as {}, and one failing checkDesktopConfig is left alone.
 func addDesktopServer(path, exe string) error {
 	orig, err := os.ReadFile(path) //nolint:gosec // G304: path is Claude Desktop's config file, from its config directory
 	missing := errors.Is(err, fs.ErrNotExist)
@@ -106,9 +101,8 @@ func addDesktopServer(path, exe string) error {
 	return nil
 }
 
-// setDesktopEntry returns the config src (checked by checkDesktopConfig) with
-// every mcpServers["dash-api"] member removed and dash-cli's entry for exe
-// added, checking that the result is valid JSON holding exactly that entry.
+// setDesktopEntry returns src with every dash-api member replaced by
+// dash-cli's entry for exe, verified with checkDesktopEntry.
 func setDesktopEntry(src []byte, exe string) ([]byte, error) {
 	v, err := hujson.Parse(bytes.Clone(src))
 	if err != nil {
@@ -206,8 +200,8 @@ func checkDesktopConfig(b []byte) error {
 	return nil
 }
 
-// countMembers returns how many members of the object v are named name
-// (compared unescaped); 0 when v is not an object.
+// countMembers counts the members of object v named name (compared
+// unescaped); 0 when v is not an object.
 func countMembers(v *hujson.Value, name string) int {
 	obj, ok := v.Value.(*hujson.Object)
 	if !ok {
@@ -244,9 +238,8 @@ func unchangedSince(path string, orig []byte) error {
 	return nil
 }
 
-// createFile creates a new file at path (mode 0600) holding data. It fails
-// when anything, even a dangling symlink, is already at path; a partly
-// written file is removed.
+// createFile writes data to a new 0600 file at path. It fails if anything,
+// even a dangling symlink, is already there, and removes a partial file.
 func createFile(path string, data []byte) (err error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: path is Claude Desktop's config file, from its config directory
 	if err != nil {

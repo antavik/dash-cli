@@ -11,13 +11,11 @@ import (
 // htmlLimit caps the body of a documentation page (design §7.1).
 const htmlLimit = 16 << 20
 
-// Page fetches a documentation page from Dash's doc server. target comes
-// from dash.Check: http, a loopback IP literal and the load_url's own port,
-// the decoded path and the raw query. Page checks the host again and refuses
-// anything but 127.0.0.1 or [::1] with a port, before sending anything. The
-// request is rebuilt from the checked parts, so Go re-escapes the path and
-// the raw query goes out unchanged. A 404 or a dial error means the load_url
-// is stale.
+// Page fetches a documentation page from Dash's doc server. target comes from
+// dash.Check; Page re-checks it and refuses anything but http to 127.0.0.1 or
+// [::1] with a port before sending. The request is rebuilt from the checked
+// parts: Go re-escapes the decoded path, and the raw query goes out unchanged.
+// A 404 or a dial error means the load_url is stale.
 func (c *Client) Page(ctx context.Context, target url.URL) ([]byte, error) {
 	if !loopbackTarget(target) {
 		return nil, &Error{

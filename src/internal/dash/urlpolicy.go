@@ -11,22 +11,19 @@ import (
 )
 
 // pagePrefix is the page allowlist: Dash's doc server serves every page
-// under it (confirmed against Dash 8.2.0 in M0).
+// under it (confirmed against Dash 8.2.0).
 const pagePrefix = "/Dash/"
 
-// Check is phase 1 of the load_url policy (design §10.2). It runs before
-// any discovery or side effect and accepts only an http URL on a literal
-// loopback host with an explicit port, whose decoded path is a plain path
-// under the page allowlist and holds no control or invisible character. The
-// target is rebuilt from the checked parts:
+// Check is phase 1 of the load_url policy (design §10.2), run before any
+// discovery or side effect. It accepts only an http URL on a literal loopback
+// host with an explicit port, whose decoded path is a plain path under
+// pagePrefix with no control or invisible characters. The target is rebuilt
+// from the checked parts:
 //
 //	url.URL{Scheme: "http", Host: "127.0.0.1:<port>" or "[::1]:<port>", Path: <decoded u.Path>, RawQuery: escapeQuery(u.RawQuery)}
 //
-// u.Host is never copied, and the fragment is dropped. The query is passed
-// on with every byte RFC 3986 does not allow in a query percent-encoded, so
-// the request line carries no space, control or non-ASCII byte. A rejection is a
-// *dashapi.Error with InvalidInput and HintUseSearchURL; its message is a
-// fixed text, so nothing from the input reaches it.
+// u.Host is never copied and the fragment is dropped. Rejections use a fixed
+// message, so nothing from the input reaches it.
 func Check(raw string) (target url.URL, err error) {
 	u, perr := url.Parse(raw)
 	if perr != nil {
@@ -48,10 +45,9 @@ func Check(raw string) (target url.URL, err error) {
 	return url.URL{Scheme: "http", Host: host, Path: u.Path, RawQuery: escapeQuery(u.RawQuery)}, nil
 }
 
-// escapeQuery percent-encodes, with uppercase hex, every byte of q outside
-// RFC 3986's query characters: ALPHA, DIGIT and - . _ ~ ! $ & ' ( ) * + , ;
-// = : @ / ?. A '%' is kept as is, so an existing escape (and a stray '%')
-// passes through unchanged. q is returned as is when it needs no encoding.
+// escapeQuery percent-encodes every byte of q outside RFC 3986's query
+// characters, so the request line carries no space, control or non-ASCII
+// byte. '%' is kept, so existing escapes (and a stray '%') pass through.
 func escapeQuery(q string) string {
 	i := 0
 	for i < len(q) && queryByteOK(q[i]) {
@@ -77,8 +73,6 @@ func escapeQuery(q string) string {
 	return b.String()
 }
 
-// queryByteOK reports whether c may appear raw in the query escapeQuery
-// returns.
 func queryByteOK(c byte) bool {
 	switch {
 	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
@@ -87,10 +81,8 @@ func queryByteOK(c byte) bool {
 	return strings.IndexByte("-._~!$&'()*+,;=:@/?%", c) >= 0
 }
 
-// checkHost accepts the literal hostnames 127.0.0.1, ::1 and localhost with
-// a decimal port in 1-65535 and no leading zero, and returns the target
-// host. localhost becomes 127.0.0.1, so no name from the input is ever
-// resolved. u.Host must be exactly the literal and the port, which also
+// checkHost accepts 127.0.0.1, ::1 and localhost with a valid port. localhost
+// becomes 127.0.0.1, so no input name is resolved. The exact u.Host match also
 // refuses a bracketed IPv4 literal and anything else url.Parse lets through.
 func checkHost(u *url.URL) (string, error) {
 	hostname, port := u.Hostname(), u.Port()
@@ -112,8 +104,6 @@ func checkHost(u *url.URL) (string, error) {
 	return net.JoinHostPort(ip, port), nil
 }
 
-// validPort reports whether p is a decimal port in 1-65535 with no leading
-// zero.
 func validPort(p string) bool {
 	if p == "" || len(p) > 5 || p[0] == '0' {
 		return false
@@ -127,8 +117,7 @@ func validPort(p string) bool {
 	return err == nil && n >= 1 && n <= 65535
 }
 
-// checkPath applies the rules for the decoded path p, in the order of
-// design §10.2.
+// checkPath checks the decoded path p in the order of design §10.2.
 func checkPath(p string) error {
 	if !utf8.ValidString(p) {
 		return policyError("path is not valid UTF-8")
@@ -159,9 +148,8 @@ func checkPath(p string) error {
 	return nil
 }
 
-// isAPIEndpoint reports whether p is one of Dash's API endpoints. The
-// allowlist already excludes them; the explicit check keeps the rule if the
-// allowlist ever widens.
+// isAPIEndpoint reports whether p is a Dash API endpoint. pagePrefix already
+// excludes them; the explicit check holds if the allowlist ever widens.
 func isAPIEndpoint(p string) bool {
 	return p == "/health" || p == "/search" || strings.HasPrefix(p, "/docsets/")
 }

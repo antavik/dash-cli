@@ -1,5 +1,3 @@
-// Package mcp implements "dash-cli mcp": serve the dash Service as an MCP
-// server on stdin and stdout (design §8).
 package mcp
 
 import (
@@ -33,9 +31,8 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	if a.Sub != "" {
 		return nil, errors.New("mcp takes no arguments")
 	}
-	// The action has no deadline of its own (WithService puts none on ctx):
-	// -timeout bounds each operation, and the session runs until the client
-	// closes stdin or a signal cancels ctx.
+	// No deadline on the action: -timeout bounds each operation, and the
+	// session runs until the client closes stdin or a signal cancels ctx.
 	return func(ctx context.Context, cfg config.Config, stdio cmd.IO) error {
 		return cmd.WithService(func(ctx context.Context, svc *dash.Service, f render.Format, stdio cmd.IO) error {
 			t := &sdk.IOTransport{Reader: io.NopCloser(stdio.In), Writer: nopWriteCloser{stdio.Out}}
@@ -49,9 +46,6 @@ func parse(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	}, nil
 }
 
-// serverConfig builds the server's config from the flags, the parsed
-// -format and stderr. The read tools are read-only unless discovery may
-// write Dash's preferences, which needs -auto-setup and no -api-url.
 func serverConfig(cfg config.Config, f render.Format, stderr io.Writer) mcpserver.Config {
 	return mcpserver.Config{
 		DefaultFormat: f,
@@ -61,8 +55,7 @@ func serverConfig(cfg config.Config, f render.Format, stderr io.Writer) mcpserve
 	}
 }
 
-// nopWriteCloser keeps the transport from closing stdio.Out, which belongs
-// to the caller.
+// nopWriteCloser keeps the transport from closing the caller's stdio.Out.
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }

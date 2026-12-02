@@ -9,16 +9,13 @@ import (
 	"github.com/antavik/dash-cli/src/cmd"
 )
 
-// install and uninstall refuse to run as root on behalf of a user (sudo, or
-// su keeping the user's HOME): they would write root-owned files into the
-// user's home and follow its symlinks as root. A root container (euid 0, no
-// SUDO_UID, HOME owned by root) keeps working. The geteuid and homeOwner
-// seams fake the process identity; SUDO_UID comes from inst.Env.Getenv.
+// install and uninstall refuse to run as root on behalf of a user (sudo, or su
+// keeping HOME); a root container (euid 0, no SUDO_UID, root-owned HOME) works.
+// The geteuid and homeOwner seams fake the identity; SUDO_UID comes from
+// inst.Env.Getenv.
 
-// asIdentity sets the geteuid and homeOwner seams for the test: the process
-// runs with euid, and the home directory is owned by owner (or homeOwner
-// fails with ownerErr). It returns a pointer to the homes homeOwner was
-// asked about.
+// asIdentity fakes euid and a home owned by owner (or a homeOwner failing with
+// ownerErr), and returns the homes homeOwner was asked about.
 func asIdentity(t *testing.T, euid, owner int, ownerErr error) *[]string {
 	t.Helper()
 	oldEuid, oldOwner := geteuid, homeOwner
@@ -201,7 +198,6 @@ func TestRootHomeOwnerUnknown(t *testing.T) {
 	}
 }
 
-// The default homeOwner reports the uid owning the directory.
 func TestHomeOwnerDefault(t *testing.T) {
 	dir := t.TempDir()
 	uid, err := homeOwner(dir)

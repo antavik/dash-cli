@@ -14,37 +14,31 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// opencodeServersPtr is the JSON pointer of the object holding dash-cli's
-// entry in an opencode config (opencode v2 shape; install never writes the v1
-// "mcp.<name>" shape).
 const opencodeServersPtr = "/mcp/servers"
 
-// maxDuplicates bounds how many same-named dash-api entries one config file
-// may hold for uninstall to edit it (JSONC, and the JSON hujson parses, allow
-// duplicate keys); more are left for the user to remove by hand.
+// maxDuplicates caps the dash-api entries (JSONC and hujson allow duplicate
+// keys) a config file may hold for uninstall to edit it; more must be removed
+// by hand.
 const maxDuplicates = 10
 
-// ours reports whether an MCP server entry running command with args was
-// added by dash-cli: the command is a "dash-cli" binary and its first argument
-// is "mcp". Only args[0] is checked because the README and migration guide
-// document adding flags after it (e.g. "mcp -format markdown"). Uninstall
-// leaves any other dash-api entry in place.
+// ours reports whether an MCP server entry was added by dash-cli: a
+// "dash-cli" command whose first argument is "mcp". Later args are ignored
+// because the docs show adding flags (e.g. "mcp -format markdown").
 func ours(command string, args []string) bool {
 	return filepath.Base(command) == "dash-cli" && len(args) >= 1 && args[0] == "mcp"
 }
 
-// object decodes the JSON object b. Keys are matched exactly, the last
-// duplicate winning, as the agents' own JSON parsers do; encoding/json's
-// struct tags would match them case-insensitively. ok is false when b is not
-// an object (JSON null decodes to a nil map).
+// object decodes the JSON object b. Keys match exactly, the last duplicate
+// winning, as in the agents' own parsers; struct tags would match them
+// case-insensitively. ok is false when b is not an object, but null decodes
+// to a nil map.
 func object(b []byte) (map[string]json.RawMessage, bool) {
 	var obj map[string]json.RawMessage
 	err := json.Unmarshal(b, &obj)
 	return obj, err == nil
 }
 
-// member decodes obj[key] into a T. ok is false when the member is missing
-// or is not a T.
+// member decodes obj[key] into a T; ok is false if it is missing or not a T.
 func member[T any](obj map[string]json.RawMessage, key string) (v T, ok bool) {
 	raw, found := obj[key]
 	if !found || json.Unmarshal(raw, &v) != nil {
@@ -53,10 +47,9 @@ func member[T any](obj map[string]json.RawMessage, key string) (v T, ok bool) {
 	return v, true
 }
 
-// stdioEntryOurs reports whether the JSON entry b, in Claude Code's or Claude
-// Desktop's shape ({"command": "...", "args": [...]}), was added by dash-cli.
-// An entry that is not an object, or whose command or args is missing or
-// ill-typed, is not.
+// stdioEntryOurs reports whether b, a Claude Code or Claude Desktop entry
+// ({"command": "...", "args": [...]}), was added by dash-cli. A malformed
+// entry is not.
 func stdioEntryOurs(b []byte) bool {
 	e, _ := object(b)
 	command, okCommand := member[string](e, "command")
@@ -64,9 +57,7 @@ func stdioEntryOurs(b []byte) bool {
 	return okCommand && okArgs && ours(command, args)
 }
 
-// opencodeEntryOurs reports whether the JSON entry b, in opencode's shape
-// ({"command": ["...", ...]}), was added by dash-cli. A command that is not a
-// non-empty array of strings is not.
+// opencodeEntryOurs is stdioEntryOurs for opencode's {"command": [...]} shape.
 func opencodeEntryOurs(b []byte) bool {
 	e, _ := object(b)
 	command, ok := member[[]string](e, "command")
@@ -93,18 +84,12 @@ func (r UninstallResult) Failed() bool {
 	return r.MCPErr != nil || r.SkillErr != nil
 }
 
-// Uninstall removes dash-cli's dash-api MCP server and then the dash-docs skill
-// (unless a.NoSkill is set: nothing is removed) from a found agent. The steps
-// are independent: an MCP failure still removes the skill. An agent that was
-// not found fails both steps without running, reading or removing anything.
-// A step whose context is already done fails with an error wrapping
-// ctx.Err() and does nothing.
-//
-// Claude Code's server is removed with "claude mcp remove -s user"; opencode
-// has no remove command, so its global config files are edited in place,
-// keeping comments and everything else; Claude Desktop's config file (a.Path)
-// is edited the same way. Only entries dash-cli added (see ours) are
-// removed. a.NoMCP is ignored.
+// Uninstall removes dash-cli's dash-api MCP server and then the dash-docs
+// skill (unless a.NoSkill is set) from a found agent; a.NoMCP is ignored.
+// Step independence, not-found and ctx handling match Install. Only entries
+// dash-cli added (see ours) are removed: Claude Code's with "claude mcp
+// remove -s user", opencode's and Claude Desktop's by editing their config
+// files in place, keeping comments, since neither has a remove command.
 func Uninstall(ctx context.Context, env Env, a Agent) UninstallResult {
 	res := UninstallResult{Agent: a}
 	if a.Path == "" {
@@ -136,9 +121,8 @@ func Uninstall(ctx context.Context, env Env, a Agent) UninstallResult {
 	return res
 }
 
-// removeServer removes dash-cli's dash-api MCP server from the agent and
-// reports whether anything was removed and which config files kept a dash-api
-// entry dash-cli did not add.
+// removeServer reports whether anything was removed and which config files
+// kept a foreign dash-api entry.
 func removeServer(ctx context.Context, env Env, a Agent) (removed bool, foreign []string, err error) {
 	switch a.ID {
 	case claudeID:
@@ -157,14 +141,12 @@ func removeServer(ctx context.Context, env Env, a Agent) (removed bool, foreign 
 }
 
 // removeClaudeServer runs "claude mcp remove -s user dash-api" unless
-// .claude.json exists, parses and has no top-level mcpServers["dash-api"],
-// and no legacy .config.json (which Claude may read instead) exists. When
-// .claude.json parses and its dash-api entry was not added by dash-cli,
-// nothing is run, whatever the legacy file holds, and .claude.json is
-// reported as foreign: "claude mcp remove" would delete that entry. The
-// files are only read; Claude's own CLI edits them. A failed remove with no
-// .claude.json at all means there was nothing to remove, unless it timed out
-// or was canceled.
+// .claude.json parses with no top-level dash-api entry and there is no legacy
+// .config.json (which Claude may read instead). A foreign entry in
+// .claude.json is reported and nothing is run, whatever the legacy file
+// holds, since the CLI would delete it. Files are only read. A failed remove
+// with no .claude.json means nothing to remove, unless it timed out or was
+// canceled.
 func removeClaudeServer(ctx context.Context, env Env, path string) (bool, []string, error) {
 	cfg, err := claudeJSONPath(env)
 	if err != nil {
@@ -197,9 +179,8 @@ func removeClaudeServer(ctx context.Context, env Env, path string) (bool, []stri
 	return true, nil, nil
 }
 
-// claudeJSONPath returns Claude Code's user config file: .claude.json in
-// $CLAUDE_CONFIG_DIR when it is set (it must be absolute), else in the home
-// directory (not in ~/.claude).
+// claudeJSONPath returns .claude.json in $CLAUDE_CONFIG_DIR when it is set,
+// else in the home directory (not in ~/.claude).
 func claudeJSONPath(env Env) (string, error) {
 	if env.Getenv("CLAUDE_CONFIG_DIR") == "" {
 		return filepath.Join(env.Home, ".claude.json"), nil
@@ -220,10 +201,9 @@ const (
 	claudeForeign                    // an entry dash-cli did not add
 )
 
-// claudeServer reports which user-scope dash-api server the .claude.json
-// content b holds. A b that can't be parsed counts as claudeOurs, so it
-// keeps being removed with Claude's CLI. The "mcpServers" key is matched
-// exactly, like the entry's own keys (see object).
+// claudeServer classifies the user-scope dash-api entry in .claude.json
+// content b. Unparsable content counts as claudeOurs so Claude's CLI still
+// removes it. Keys are matched exactly (see object).
 func claudeServer(b []byte) claudeEntry {
 	cfg, ok := object(b)
 	if !ok {
@@ -248,10 +228,9 @@ func claudeServer(b []byte) claudeEntry {
 	}
 }
 
-// removeOpencodeServers removes dash-cli's dash-api entries from each of
-// opencode's global config files that exists. It reports whether any file
-// changed and the files that kept a foreign dash-api entry; the errors of
-// files that could not be cleaned are joined, each naming its file.
+// removeOpencodeServers cleans each existing opencode global config file. It
+// reports whether any changed and which kept a foreign entry, and joins the
+// per-file errors.
 func removeOpencodeServers(env Env) (bool, []string, error) {
 	dir := opencodeConfigDir(env)
 	var removed bool
@@ -271,20 +250,17 @@ func removeOpencodeServers(env Env) (bool, []string, error) {
 	return removed, foreign, errors.Join(errs...)
 }
 
-// removeJSONEntry removes every dash-api member that isOurs accepts from the
-// object at JSON pointer serversPtr in the JSONC file at path. It reports
-// whether it removed any and whether a dash-api member isOurs rejects was
-// kept; kept members stay byte-for-byte, as do comments and everything else.
-// A missing, empty or entry-less file is left untouched, as is a file that
-// fails to parse or whose dash-api members are all foreign. A file with more
-// than maxDuplicates dash-api members is refused unchanged. Errors name
-// handKey, the dotted key to remove by hand, where that is the way out.
+// removeJSONEntry removes every dash-api member that isOurs accepts (given
+// as standard JSON) from the object at serversPtr in the JSONC file at path,
+// keeping all other bytes, comments included. It reports whether any was
+// removed and whether a foreign one was kept. A missing, empty, unparsable or
+// entry-less file is left untouched; one with more than maxDuplicates
+// dash-api members is refused. Errors name handKey, the dotted key to remove
+// by hand, where that is the way out.
 //
-// isOurs gets each member's value as standard JSON.
-//
-// strict applies Claude Desktop's rules: the file must be plain JSON passing
-// checkDesktopConfig, the result must be valid JSON, and the file is only
-// replaced when it still holds the bytes that were read.
+// strict applies Claude Desktop's rules: the file must pass
+// checkDesktopConfig, the result must be valid JSON, and the file is replaced
+// only if it still holds the bytes that were read.
 func removeJSONEntry(path, serversPtr, handKey string, strict bool, isOurs func([]byte) bool) (removed, foreign bool, err error) {
 	b, err := os.ReadFile(path) //nolint:gosec // G304: path is an agent's config file, from its config directory
 	if errors.Is(err, fs.ErrNotExist) {
@@ -343,12 +319,11 @@ func removeJSONEntry(path, serversPtr, handKey string, strict bool, isOurs func(
 	return true, foreign, nil
 }
 
-// renameOurs gives each dash-api member of the object servers that isOurs
-// accepts a fresh name, used by no other member, and returns those names in
-// order; foreign is whether any dash-api member was rejected. A JSON pointer
-// (and so a hujson patch) only reaches the first member of a name: renaming
-// lets each of dash-cli's members be removed on its own, leaving foreign ones
-// untouched. A value that fails to standardize counts as foreign.
+// renameOurs gives each dash-api member that isOurs accepts a unique fresh
+// name and returns those names in order; foreign is whether any was rejected.
+// A JSON pointer (and so a hujson patch) reaches only the first member of a
+// name, so renaming lets each of ours be removed alone. A value that fails to
+// standardize counts as foreign.
 func renameOurs(servers *hujson.Value, isOurs func([]byte) bool) (mine []string, foreign bool) {
 	obj, ok := servers.Value.(*hujson.Object)
 	if !ok {
@@ -376,8 +351,7 @@ func renameOurs(servers *hujson.Value, isOurs func([]byte) bool) (mine []string,
 	return mine, foreign
 }
 
-// freshName returns a member name not in used and safe in a JSON pointer
-// without escaping.
+// freshName returns an unused member name that needs no JSON pointer escaping.
 func freshName(used map[string]bool) string {
 	for i := 0; ; i++ {
 		if name := fmt.Sprintf("%s-remove-%d", ServerName, i); !used[name] {
@@ -386,12 +360,10 @@ func freshName(used map[string]bool) string {
 	}
 }
 
-// replaceFile atomically replaces the file at path, or the file it links to,
-// with data: it writes a temporary file next to the target, syncs it, gives
-// it the target's permissions and owner and renames it over the target. A
-// symlink at path stays a symlink. A target the user made read-only is
-// refused, since a rename would replace it anyway. On failure the target is
-// unchanged and the temporary file is removed.
+// replaceFile atomically replaces the file at path, or its symlink target so
+// the symlink survives, by renaming over it a synced temp file with the
+// target's permissions and owner. A read-only target is refused, since a
+// rename would replace it anyway. On failure the target is unchanged.
 func replaceFile(path string, data []byte) (err error) {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -436,9 +408,8 @@ func replaceFile(path string, data []byte) (err error) {
 }
 
 // removeSkill removes the SKILL.md at path and reports whether it did. Its
-// dash-docs directory goes too when it is a real directory (not a symlink)
-// left empty; a directory still holding other files is kept, and errors from
-// that cleanup are ignored.
+// directory goes too if it is a real directory (not a symlink) left empty;
+// cleanup errors are ignored.
 func removeSkill(path string) (bool, error) {
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

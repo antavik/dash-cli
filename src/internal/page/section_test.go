@@ -445,9 +445,9 @@ func testText(n *html.Node) string {
 	return b.String()
 }
 
-// skippedRootPages has one page per element the converter removes, each with
-// that element carrying id "x" and content that must never be rendered.
-// Spans and bracket runs are kept small: these pages may reach the converter.
+// skippedRootPages has one page per element the converter removes, with that
+// element as id "x" holding content that must never be rendered. Spans and
+// bracket runs stay small because these pages may reach the converter.
 var skippedRootPages = []struct {
 	tag  string
 	page string
@@ -465,11 +465,10 @@ var skippedRootPages = []struct {
 	{"meta", `<html><body><p>before</p><meta id=x content=SKIPPED><p>after</p></body></html>`},
 }
 
-// Audit A-102 follow-up (root bypass): an anchor naming an element the
-// converter removes must not select it. The guard skips such an element
-// entirely, but the converter only detaches the root and renders its children,
-// so returning it let unguarded content through. ExtractSection falls back
-// exactly as for an anchor that is not on the page.
+// Audit A-102 root bypass: an anchor naming an element the converter removes
+// must not select it. The guard skips such an element, but the converter
+// would render a removed root's children unguarded, so ExtractSection falls
+// back as for an anchor that is not on the page.
 func TestExtractSectionIgnoresRemovedElements(t *testing.T) {
 	for _, tt := range skippedRootPages {
 		t.Run(tt.tag, func(t *testing.T) {

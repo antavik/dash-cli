@@ -22,13 +22,11 @@ import (
 	"github.com/antavik/dash-cli/src/internal/render"
 )
 
-// The four tools as the server publishes them, checked against the Python
-// server's tools/list (testdata/python_tools_list.json, captured in T0.3)
-// and against the Go side: the In structs, the Service defaults and the Out
-// types. Everything is read over a real client session, so these tests also
-// check that server.go registers the tools.
+// These tests check the published tools against the Python server's
+// tools/list (testdata/python_tools_list.json, captured in T0.3) and against
+// the In structs, Service defaults and Out types. They go through a real
+// client session, so they also check that server.go registers the tools.
 
-// Tool names, as in the Python server.
 const (
 	toolListDocsets = "list_installed_docsets"
 	toolSearch      = "search_documentation"
@@ -39,7 +37,7 @@ const (
 // readTools are the tools whose readOnlyHint follows Config.ReadOnly.
 var readTools = []string{toolListDocsets, toolSearch, toolLoadPage}
 
-// newParams are the properties each tool may add to the Python schema.
+// newParams are the properties each tool adds to the Python schema.
 var newParams = map[string][]string{
 	toolListDocsets: {"format"},
 	toolSearch:      {"format"},
@@ -47,14 +45,12 @@ var newParams = map[string][]string{
 	toolEnableFTS:   {"format"},
 }
 
-// pythonTool is one tool of the golden tools/list.
 type pythonTool struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
 	InputSchema inputSchema `json:"inputSchema"`
 }
 
-// loadPythonTools reads the golden tools/list, keyed by tool name.
 func loadPythonTools(t *testing.T) map[string]pythonTool {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "python_tools_list.json"))
@@ -77,8 +73,6 @@ func loadPythonTools(t *testing.T) map[string]pythonTool {
 	return tools
 }
 
-// connectServer runs the real server (Run) for svc and cfg on an in-memory
-// transport and returns a connected client session.
 func connectServer(t *testing.T, svc *dash.Service, cfg Config) *mcp.ClientSession {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -102,7 +96,6 @@ func connectServer(t *testing.T, svc *dash.Service, cfg Config) *mcp.ClientSessi
 	return cs
 }
 
-// listTools returns the server's tools, keyed by name.
 func listTools(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.Tool {
 	t.Helper()
 	res, err := cs.ListTools(context.Background(), nil)
@@ -116,14 +109,12 @@ func listTools(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.Tool {
 	return tools
 }
 
-// serverTools lists the tools of a server with cfg.
 func serverTools(t *testing.T, cfg Config) map[string]*mcp.Tool {
 	t.Helper()
 	svc, _ := newFakeService(t, nil)
 	return listTools(t, connectServer(t, svc, cfg))
 }
 
-// mustTool returns tools[name], failing the test when it is missing.
 func mustTool(t *testing.T, tools map[string]*mcp.Tool, name string) *mcp.Tool {
 	t.Helper()
 	tl, ok := tools[name]
@@ -133,7 +124,6 @@ func mustTool(t *testing.T, tools map[string]*mcp.Tool, name string) *mcp.Tool {
 	return tl
 }
 
-// inputSchema is the part of a tool input schema the tests read.
 type inputSchema struct {
 	Type                 string                    `json:"type"`
 	Properties           map[string]map[string]any `json:"properties"`
@@ -141,7 +131,6 @@ type inputSchema struct {
 	AdditionalProperties any                       `json:"additionalProperties"`
 }
 
-// decodeJSON re-encodes v as JSON and decodes it into a T.
 func decodeJSON[T any](t *testing.T, v any) T {
 	t.Helper()
 	var out T
@@ -155,12 +144,11 @@ func decodeJSON[T any](t *testing.T, v any) T {
 	return out
 }
 
-// normalize collapses every run of whitespace to one space and trims.
 func normalize(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// forbiddenKeywords returns the JSON paths of every enum, minimum, maximum or
+// forbiddenKeywords returns the paths of every enum, minimum, maximum or
 // minLength keyword in v.
 func forbiddenKeywords(path string, v any) []string {
 	var found []string
@@ -268,8 +256,7 @@ func TestToolsParityDescription(t *testing.T) {
 	golden := loadPythonTools(t)
 	tools := serverTools(t, Config{})
 
-	// The tools whose Python text states a token limit get the real one in
-	// the suffix.
+	// Tools whose Python text states a token limit state the real one too.
 	statesLimit := map[string]bool{toolListDocsets: true, toolSearch: true}
 
 	for _, name := range slices.Sorted(maps.Keys(golden)) {
@@ -295,7 +282,6 @@ func TestToolsParityDescription(t *testing.T) {
 	}
 }
 
-// jsonTags returns the json names of the exported fields of the struct t.
 func jsonTags(t *testing.T, typ reflect.Type) []string {
 	t.Helper()
 	if typ.Kind() != reflect.Struct {
@@ -333,8 +319,7 @@ func TestToolSchemaMatchesIn(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.tool, func(t *testing.T) {
 			props := decodeJSON[inputSchema](t, mustTool(t, tools, tt.tool).InputSchema).Properties
-			// format is decoded by handle, so the In struct may or may not
-			// carry it.
+			// handle decodes format, so the In struct need not carry it.
 			tags := append(jsonTags(t, tt.in), "format")
 			slices.Sort(tags)
 			tags = slices.Compact(tags)
@@ -373,7 +358,6 @@ func TestToolSchemaDefaults(t *testing.T) {
 	}
 }
 
-// resolveOutputSchema returns the published output schema of tl, resolved.
 func resolveOutputSchema(t *testing.T, tl *mcp.Tool) *jsonschema.Resolved {
 	t.Helper()
 	if tl.OutputSchema == nil {
@@ -394,7 +378,6 @@ func resolveOutputSchema(t *testing.T, tl *mcp.Tool) *jsonschema.Resolved {
 	return rs
 }
 
-// instance is the JSON value of out as structuredContent carries it.
 func instance(t *testing.T, out any) map[string]any {
 	t.Helper()
 	var m map[string]any
@@ -538,10 +521,8 @@ func fmtBoolPtr(b *bool) string {
 	return "false"
 }
 
-// The per-tool tests share these helpers.
-
 // newFakeService returns a Service in override mode against a fake Dash
-// with DefaultHandlers plus overrides, and the fake.
+// serving DefaultHandlers plus overrides.
 func newFakeService(t *testing.T, overrides dashapitest.Handlers) (*dash.Service, *dashapitest.Server) {
 	t.Helper()
 	h := dashapitest.DefaultHandlers()
@@ -554,7 +535,6 @@ func newFakeService(t *testing.T, overrides dashapitest.Handlers) (*dash.Service
 	return svc, fake
 }
 
-// callTool calls the tool name with args over cs.
 func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
@@ -565,9 +545,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 // checkToolResult checks res against the Service's own answer for the same
-// input: IsError exactly when wantErr is set, structuredContent equal to
-// render.JSON(want), and on failure structuredContent.error equal to the
-// error's Text().
+// input.
 func checkToolResult(t *testing.T, res *mcp.CallToolResult, want any, wantErr error) {
 	t.Helper()
 	if res.IsError != (wantErr != nil) {
@@ -593,7 +571,6 @@ func checkToolResult(t *testing.T, res *mcp.CallToolResult, want any, wantErr er
 	}
 }
 
-// structuredMap returns structuredContent as a JSON object.
 func structuredMap(t *testing.T, res *mcp.CallToolResult) map[string]any {
 	t.Helper()
 	m, ok := jsonValue(t, structuredJSON(t, res)).(map[string]any)
@@ -603,7 +580,6 @@ func structuredMap(t *testing.T, res *mcp.CallToolResult) map[string]any {
 	return m
 }
 
-// lastRequest returns the last request the fake got for path.
 func lastRequest(t *testing.T, fake *dashapitest.Server, path string) dashapitest.Request {
 	t.Helper()
 	var found *dashapitest.Request

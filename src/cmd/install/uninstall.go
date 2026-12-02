@@ -12,7 +12,6 @@ import (
 	inst "github.com/antavik/dash-cli/src/internal/install"
 )
 
-// removeQuestion asks which of the found agents to remove from.
 const removeQuestion = "Remove from all found agents? [Y/n or numbers, e.g. 1,2]: "
 
 func init() {
@@ -32,16 +31,13 @@ func parseRemove(fs *flag.FlagSet, args []string) (cmd.Action, error) {
 	if a.Sub != "" {
 		return nil, errors.New("uninstall takes no arguments")
 	}
-	// No Service: uninstall talks to the agents' CLIs and config files, not
-	// to Dash.
+	// No Service: uninstall talks to the agents' CLIs and config files.
 	return func(ctx context.Context, cfg config.Config, stdio cmd.IO) error {
 		return remove(ctx, cfg, stdio, *yes)
 	}, nil
 }
 
-// remove detects the agents, lists them, asks which to remove from unless
-// yes, and removes the MCP server and skill from the chosen ones. Unlike
-// install it needs no dash-cli path: nothing is registered.
+// remove needs no dash-cli path, unlike install: nothing is registered.
 func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) error {
 	if cfg.Timeout <= 0 {
 		return fmt.Errorf("%w: -timeout must be positive, got %v", cmd.ErrUsage, cfg.Timeout)
@@ -84,8 +80,7 @@ func remove(ctx context.Context, cfg config.Config, stdio cmd.IO, yes bool) erro
 
 // removeLine describes both steps of r, e.g.
 // `opencode: MCP server "dash-api" removed; skill not found`. A dash-api entry
-// dash-cli did not add is reported as left in place, with its config file(s):
-// `MCP server "dash-api" left in place in /path/opencode.json: not added by dash-cli`.
+// dash-cli did not add is reported as left in place, with its config files.
 func removeLine(r inst.UninstallResult) string {
 	var mcp string
 	switch {

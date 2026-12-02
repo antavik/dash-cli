@@ -124,8 +124,7 @@ func TestJSON(t *testing.T) {
 	}
 }
 
-// TestPackageIsPure pins "no I/O, no globals": the non-test files declare no
-// package-level variables and import nothing that does I/O.
+// TestPackageIsPure pins "no I/O, no globals" for the non-test files.
 func TestPackageIsPure(t *testing.T) {
 	forbidden := map[string]bool{
 		"io": true, "io/fs": true, "io/ioutil": true, "bufio": true,
@@ -170,8 +169,8 @@ func TestPackageIsPure(t *testing.T) {
 	}
 }
 
-// assertGolden compares got with testdata/<name>.golden, or rewrites the file
-// with -update. Regenerate with: go test ./src/internal/render -update
+// assertGolden compares got with testdata/<name>.golden. Regenerate with:
+// go test ./src/internal/render -update
 func assertGolden(t *testing.T, name, got string) {
 	t.Helper()
 	golden := filepath.Join("testdata", name+".golden")
@@ -194,7 +193,6 @@ func assertGolden(t *testing.T, name, got string) {
 	}
 }
 
-// goldenDiff describes where got and want first differ, line by line.
 func goldenDiff(got, want string) string {
 	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
 	for i := range max(len(g), len(w)) {
@@ -215,17 +213,14 @@ func goldenDiff(got, want string) string {
 func tStr(s string) *string { return &s }
 func tInt(n int) *int       { return &n }
 
-// mdLines splits rendered Markdown into lines.
 func mdLines(md string) []string { return strings.Split(md, "\n") }
 
-// firstLine returns the first line of md.
 func firstLine(md string) string {
 	l, _, _ := strings.Cut(md, "\n")
 	return l
 }
 
-// listItemCount counts top-level list items: unindented lines that start
-// with a bullet or an ordered-list marker.
+// listItemCount counts unindented bullet or ordered-list lines.
 func listItemCount(md string) int {
 	n := 0
 	for _, l := range mdLines(md) {
@@ -243,7 +238,6 @@ func listItemCount(md string) int {
 	return n
 }
 
-// assertNoTable fails when md contains a Markdown table row.
 func assertNoTable(t *testing.T, md string) {
 	t.Helper()
 	for i, l := range mdLines(md) {
@@ -253,7 +247,6 @@ func assertNoTable(t *testing.T, md string) {
 	}
 }
 
-// assertNoEmptyFieldMarks fails on traces of a rendered null or empty field.
 func assertNoEmptyFieldMarks(t *testing.T, md string) {
 	t.Helper()
 	for _, s := range []string{"null", "<nil>", "()", "[]", "****", "__"} {
@@ -268,9 +261,8 @@ func assertNoEmptyFieldMarks(t *testing.T, md string) {
 	}
 }
 
-// codeSpanLine parses a line that is exactly one inline code span (leading
-// indentation allowed) and returns its content as CommonMark reads it, and
-// the fence length.
+// codeSpanLine parses a line that is exactly one inline code span, allowing
+// leading indentation, and returns its CommonMark content.
 func codeSpanLine(line string) (content string, fence int, ok bool) {
 	s := strings.TrimLeft(line, " \t")
 	fence = len(s) - len(strings.TrimLeft(s, "`"))
@@ -308,9 +300,8 @@ func longestBacktickRun(s string) int {
 	return best
 }
 
-// assertLoadURLLine fails unless md has a line that is exactly one code span
-// whose content is byte-equal to loadURL and whose fence is one longer than
-// the longest backtick run in loadURL.
+// assertLoadURLLine requires a line that is one code span byte-equal to
+// loadURL, with a fence one longer than its longest backtick run.
 func assertLoadURLLine(t *testing.T, md, loadURL string) {
 	t.Helper()
 	for _, l := range mdLines(md) {
@@ -326,8 +317,8 @@ func assertLoadURLLine(t *testing.T, md, loadURL string) {
 	t.Errorf("no line is the load_url %q as inline code:\n%s", loadURL, md)
 }
 
-// hostileSingleLine are single-line values that try to open raw HTML or
-// emphasis, each with its escaped form under the design §8.5 escape set.
+// hostileSingleLine are values that try to open raw HTML or emphasis, with
+// their design §8.5 escaped forms.
 var hostileSingleLine = []struct {
 	name string
 	in   string
@@ -338,8 +329,8 @@ var hostileSingleLine = []struct {
 	{"backslash before tag", `\<script>`, `\\\<script\>`},
 }
 
-// assertNoRawHTMLOrEmphasis fails when md holds a "<" not escaped by an odd
-// run of backslashes, or the raw value "__init__".
+// assertNoRawHTMLOrEmphasis fails on a "<" not escaped by an odd run of
+// backslashes, or on a raw "__init__".
 func assertNoRawHTMLOrEmphasis(t *testing.T, md string) {
 	t.Helper()
 	for i := 0; i < len(md); i++ {
@@ -359,7 +350,6 @@ func assertNoRawHTMLOrEmphasis(t *testing.T, md string) {
 	}
 }
 
-// sampleErrors are the error cases every Out type renders.
 var sampleErrors = []struct {
 	name string
 	err  *dashapi.Error
