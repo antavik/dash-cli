@@ -33,7 +33,7 @@ jobs:
       # No Go cache in this workflow: the checks job runs third-party code, and
       # a cache it writes must never reach the release build (cache poisoning).
       # check-latest picks the newest patch of go.mod's Go version.
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -105,7 +105,7 @@ jobs:
           persist-credentials: false
 
       # No cache and the latest patch release, as in the checks job.
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
